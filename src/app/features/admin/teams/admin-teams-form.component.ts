@@ -16,7 +16,7 @@ interface Team {
 }
 
 const TEAM_CATEGORIES = [
-  'Senior Autonómica', 'Junior U19', 'Júnior', 'Cadete',
+  'Senior Autonómica', 'Senior Zonal', 'Junior U19', 'Júnior', 'Cadete',
   'Infantil', 'Alevín', 'Benjamín', 'Minibasket',
 ] as const;
 

@@ -380,9 +380,11 @@ export class AdminProductFormComponent implements OnInit {
       : this.api.post<Product>('shop/products', body);
 
     request.pipe(
-      catchError(() => {
+      catchError((err: any) => {
         this.isSaving.set(false);
-        this.error.set('Error al guardar el producto');
+        const msg = err.error?.message || err.error?.error || err.message;
+        const text = Array.isArray(msg) ? msg.join('. ') : msg;
+        this.error.set(text || 'Error al guardar el producto');
         return of(null);
       }),
       takeUntilDestroyed(this.destroyRef),

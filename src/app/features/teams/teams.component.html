@@ -67,21 +67,21 @@
                       <p>Información de plantilla próximamente.</p>
                     </div>
                   }
+                }
 
-                  <!-- Last Results -->
-                  <h3 class="subsection-title">Últimos Resultados</h3>
-                  @if (recentResults().length > 0) {
-                    <div class="recent-results">
-                      @for (match of recentResults(); track match.id) {
-                        <app-match-card [match]="match" />
-                      }
-                    </div>
-                  } @else {
-                    <div class="empty-state">
-                      <mat-icon>sports_score</mat-icon>
-                      <p>No hay resultados disponibles.</p>
-                    </div>
-                  }
+                <!-- Last Results: global, una sola vez por pestaña (no por equipo) -->
+                <h3 class="subsection-title">Últimos Resultados</h3>
+                @if (recentResults().length > 0) {
+                  <div class="recent-results">
+                    @for (match of recentResults(); track match.id) {
+                      <app-match-card [match]="match" />
+                    }
+                  </div>
+                } @else {
+                  <div class="empty-state">
+                    <mat-icon>sports_score</mat-icon>
+                    <p>No hay resultados disponibles.</p>
+                  </div>
                 }
 
                 @if (i === 0) {

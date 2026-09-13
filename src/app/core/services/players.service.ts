@@ -12,6 +12,13 @@ export const TEAM_CATEGORIES = {
   BASE: 'Minibasket',
 } as const;
 
+/** Grupos de categorías para las pestañas de /equipos.
+ * Listas explícitas: ninguna categoría queda huérfana aunque
+ * aparezcan equipos nuevos (p. ej. Senior Zonal). */
+export const SENIOR_CATEGORIES: readonly string[] = ['Senior Autonómica', 'Senior Zonal'];
+export const JUNIOR_CATEGORIES: readonly string[] = ['Júnior', 'Junior U19'];
+export const BASE_CATEGORIES: readonly string[] = ['Cadete', 'Infantil', 'Alevín', 'Benjamín', 'Minibasket'];
+
 @Injectable({ providedIn: 'root' })
 export class PlayersService {
   private api = inject(ApiService);

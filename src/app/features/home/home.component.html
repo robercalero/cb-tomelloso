@@ -34,6 +34,11 @@
             (addToCart)="onAddToCart($event)"
           />
         }
+      } @else {
+        <div class="empty-state">
+          <p>Próximamente: productos destacados de la tienda oficial.</p>
+          <a routerLink="/tienda" class="section-link">Ver la tienda &rarr;</a>
+        </div>
       }
     </div>
   </div>

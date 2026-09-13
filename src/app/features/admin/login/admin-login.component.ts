@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { KeepAliveService } from '../../../core/services/keep-alive.service';
 import { catchError, of } from 'rxjs';
 
 @Component({
@@ -19,11 +20,11 @@ import { catchError, of } from 'rxjs';
 
         <div class="form-group">
           <label for="email">Email</label>
-          <input id="email" type="email" [value]="email()" (input)="email.set($any($event.target).value)" required placeholder="admin@cbtomelloso.es" />
+          <input id="email" type="email" [value]="email()" (input)="email.set(targetValue($event))" required placeholder="admin@cbtomelloso.es" />
         </div>
         <div class="form-group">
           <label for="password">Contraseña</label>
-          <input id="password" type="password" [value]="password()" (input)="password.set($any($event.target).value)" required placeholder="••••••" />
+          <input id="password" type="password" [value]="password()" (input)="password.set(targetValue($event))" required placeholder="••••••" />
         </div>
 
         <button type="submit" class="btn-submit" [disabled]="loading()">
@@ -66,7 +67,9 @@ import { catchError, of } from 'rxjs';
 })
 export class AdminLoginComponent {
   private authService = inject(AuthService);
+  private keepAlive = inject(KeepAliveService);
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
 
   email = signal('');
   password = signal('');
@@ -81,18 +84,25 @@ export class AdminLoginComponent {
     this.error.set('');
 
     this.authService.login(e, p).pipe(
-      catchError((err: any) => {
+      catchError((err: { error?: { message?: string | string[]; error?: string }; statusText?: string }) => {
         this.loading.set(false);
-        const msg = err.error?.message || err.error?.error || err.statusText || '';
+        const raw = err.error?.message || err.error?.error || err.statusText || '';
+        const msg = Array.isArray(raw) ? raw.join('. ') : raw;
         this.error.set(msg || 'Email o contraseña incorrectos');
-        console.error('Login error:', err);
+        // Sin console.error: no se registra posible PII del intento de login.
         return of(null);
       }),
     ).subscribe(result => {
       if (result) {
-        this.router.navigate(['/admin/dashboard']);
+        this.keepAlive.start();
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        this.router.navigateByUrl(returnUrl?.startsWith('/') ? returnUrl : '/admin/dashboard');
       }
       this.loading.set(false);
     });
+  }
+
+  protected targetValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
   }
 }

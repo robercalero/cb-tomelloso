@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, effect, afterNextRender, DestroyRef, PLATFORM_ID, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, effect, DestroyRef, PLATFORM_ID, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { Title, Meta } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
@@ -45,7 +45,6 @@ export class HomeComponent implements OnInit {
   private meta = inject(Meta);
   private destroyRef = inject(DestroyRef);
 
-  private isBrowser = isPlatformBrowser(this.platformId);
   private deferredTimeouts: ReturnType<typeof setTimeout>[] = [];
 
   constructor() {
@@ -58,20 +57,11 @@ export class HomeComponent implements OnInit {
       this.loadingProducts.set(false);
     });
 
-    effect((onCleanup) => {
-      if (!this.isBrowser) return;
-      const slides = this.heroSlides();
-      const first = slides?.[0];
-      if (!first?.imageUrl) return;
-      const link = document.createElement('link');
-      link.rel = 'preload';
-      link.as = 'image';
-      link.fetchPriority = 'high';
-      const sep = first.imageUrl.includes('?') ? '&' : '?';
-      link.href = `${first.imageUrl}${sep}w=640`;
-      document.head.appendChild(link);
-      onCleanup(() => link.remove());
-    });
+    // NOTA: no se crea <link rel="preload"> manual para el hero.
+    // La primera diapositiva ya lleva fetchpriority="high" + loading="eager"
+    // en el propio <img> (news-slider). Un preload con URL fija (?w=640) no
+    // coincide con el srcset responsive (640/1024/1600) y Chrome avisa
+    // "preloaded but not used" en home y en el resto de rutas SPA.
   }
 
   readonly upcomingMatches = this.matchesService.upcomingMatches;
@@ -89,7 +79,7 @@ export class HomeComponent implements OnInit {
     { value: 8, label: 'Equipos activos', icon: 'groups' }
   ];
 
-  onSlideChanged(slide: HeroSlide): void {
+  onSlideChanged(_slide: HeroSlide): void {
   }
 
   onAddToCart(event: { productId: number; quantity: number }): void {

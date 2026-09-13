@@ -5,6 +5,7 @@ import { TitleCasePipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { SponsorsService } from '../../core/services/sponsors.service';
+import { ImgFallbackDirective } from '../../shared/directives/img-fallback.directive';
 import { environment } from '../../../environments/environment';
 
 interface SponsorPlan {
@@ -21,7 +22,8 @@ interface SponsorPlan {
     RouterLink,
     TitleCasePipe,
     MatIconModule,
-    MatButtonModule
+    MatButtonModule,
+    ImgFallbackDirective
   ],
   templateUrl: './sponsors.component.html',
   styleUrl: './sponsors.component.scss',

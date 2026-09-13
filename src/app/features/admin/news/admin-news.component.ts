@@ -152,6 +152,7 @@ export class AdminNewsComponent {
   deleteNews(item: News): void {
     if (!confirm(`¿Eliminar "${item.title}"?`)) return;
     this.api.delete<void>(`news/${item.id}`).pipe(
+      catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({ next: () => this.loadNews() });
   }

@@ -1,20 +1,22 @@
-import { ChangeDetectionStrategy, Component, computed, inject, effect, OnInit, signal, DestroyRef, PLATFORM_ID, HostListener } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, effect, OnInit, signal, DestroyRef, PLATFORM_ID, HostListener, Renderer2, TransferState, makeStateKey } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
-import { Title, Meta, DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { Title, Meta, DomSanitizer } from '@angular/platform-browser';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { toSignal, takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { map, switchMap, catchError, of } from 'rxjs';
+import { map, switchMap, catchError, of, tap } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { News, MediaItem } from '../../models/news.model';
 import { environment } from '../../../environments/environment';
 import { resolveApiUrl } from '../../core/utils/api-url.utils';
+import { setCanonical } from '../../core/utils/canonical.utils';
+import { ImgFallbackDirective } from '../../shared/directives/img-fallback.directive';
 
 @Component({
   selector: 'app-news-detail',
   standalone: true,
-  imports: [RouterLink, DatePipe, MatIconModule, MatButtonModule],
+  imports: [RouterLink, DatePipe, MatIconModule, MatButtonModule, ImgFallbackDirective],
   templateUrl: './news-detail.component.html',
   styleUrl: './news-detail.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -27,6 +29,8 @@ export class NewsDetailComponent implements OnInit {
   private destroyRef = inject(DestroyRef);
   private platformId = inject(PLATFORM_ID);
   private sanitizer = inject(DomSanitizer);
+  private renderer = inject(Renderer2);
+  private transferState = inject(TransferState);
 
   readonly loading = signal(true);
   readonly notFound = signal(false);
@@ -34,15 +38,26 @@ export class NewsDetailComponent implements OnInit {
   private readonly rawNews = toSignal(
     this.route.paramMap.pipe(
       map(params => params.get('slug') as string),
-      switchMap(slug =>
-        this.api.get<News>(`news/${slug}`).pipe(
+      switchMap(slug => {
+        // TransferState: el servidor deja la noticia y el cliente la
+        // reutiliza sin segundo HTTP (evita hydration mismatch).
+        const key = makeStateKey<News | null>(`news-${slug}`);
+        if (this.transferState.hasKey(key)) {
+          const cached = this.transferState.get(key, null);
+          this.transferState.remove(key);
+          return of(cached);
+        }
+        return this.api.get<News>(`news/${slug}`).pipe(
+          tap(n => {
+            if (n && !isPlatformBrowser(this.platformId)) this.transferState.set(key, n);
+          }),
           catchError(() => {
             this.notFound.set(true);
             this.loading.set(false);
             return of(null);
           }),
-        )
-      ),
+        );
+      }),
     ),
     { initialValue: null }
   );
@@ -69,6 +84,8 @@ export class NewsDetailComponent implements OnInit {
   readonly lightboxIndex = signal<number | null>(null);
   readonly lightboxMedia = signal<MediaItem[]>([]);
   private previousActiveElement: HTMLElement | null = null;
+  private focusTimeout: ReturnType<typeof setTimeout> | null = null;
+  private lastViewedSlug: string | null = null;
 
   constructor() {
     effect(() => {
@@ -76,14 +93,17 @@ export class NewsDetailComponent implements OnInit {
       if (n) {
         this.title.setTitle(`${n.title} - ${environment.titleSuffix}`);
         this.meta.updateTag({ name: 'description', content: n.excerpt });
+        setCanonical(`/noticia/${n.slug}`);
         this.loading.set(false);
         this.notFound.set(false);
         if (n.media && n.media.length > 0) {
           this.lightboxMedia.set(n.media);
         }
-        const slug = this.route.snapshot.paramMap.get('slug');
-        if (slug && isPlatformBrowser(this.platformId)) {
-          this.api.post(`news/${slug}/view`, {}).pipe(
+        // Una sola vez por noticia (no por recomputo): se usa el slug
+        // cargado, no el snapshot, para no imputar al slug anterior.
+        if (n.slug !== this.lastViewedSlug && isPlatformBrowser(this.platformId)) {
+          this.lastViewedSlug = n.slug;
+          this.api.post(`news/${n.slug}/view`, {}).pipe(
             catchError(() => of(null)),
             takeUntilDestroyed(this.destroyRef),
           ).subscribe();
@@ -110,17 +130,17 @@ export class NewsDetailComponent implements OnInit {
   openLightbox(index: number): void {
     this.previousActiveElement = isPlatformBrowser(this.platformId) ? document.activeElement as HTMLElement : null;
     this.lightboxIndex.set(index);
-    if (isPlatformBrowser(this.platformId)) {
-      document.body.style.overflow = 'hidden';
-    }
+    this.renderer.setStyle(document.body, 'overflow', 'hidden');
   }
 
   closeLightbox(): void {
     this.lightboxIndex.set(null);
-    if (isPlatformBrowser(this.platformId)) {
-      document.body.style.overflow = '';
-    }
-    setTimeout(() => this.previousActiveElement?.focus());
+    this.renderer.removeStyle(document.body, 'overflow');
+    if (this.focusTimeout !== null) clearTimeout(this.focusTimeout);
+    this.focusTimeout = setTimeout(() => this.previousActiveElement?.focus(), 100);
+    this.destroyRef.onDestroy(() => {
+      if (this.focusTimeout !== null) clearTimeout(this.focusTimeout);
+    });
   }
 
   prevImage(): void {

@@ -62,18 +62,18 @@ export interface OrderItem {
 export interface Order {
   id: number;
   orderNumber: string;
-  userId: number | null;
-  sessionId: string | null;
+  userId?: number | null;
+  sessionId?: string | null;
   status: 'pending' | 'paid' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
   totalAmount: number;
   shippingName: string;
   shippingEmail: string;
-  shippingPhone: string | null;
+  shippingPhone?: string | null;
   shippingAddress: string;
   shippingCity: string;
   shippingPostalCode: string;
   shippingCountry: string;
-  notes: string | null;
+  notes?: string | null;
   items: OrderItem[];
   paidAt: string | null;
   shippedAt: string | null;
@@ -84,10 +84,10 @@ export interface Order {
 export interface CheckoutForm {
   shippingName: string;
   shippingEmail: string;
-  shippingPhone: string;
+  shippingPhone?: string;
   shippingAddress: string;
   shippingCity: string;
   shippingPostalCode: string;
   shippingCountry: string;
-  notes: string;
+  notes?: string;
 }

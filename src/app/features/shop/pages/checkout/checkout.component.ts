@@ -7,12 +7,22 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { CartStore } from '../../../../core/services/cart.store';
 import { ShopService } from '../../../../core/services/shop.service';
+import { CheckoutForm } from '../../../../models/shop.model';
+import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
+import { ImgFallbackDirective } from '../../../../shared/directives/img-fallback.directive';
 import { environment } from '../../../../../environments/environment';
+
+// Respuesta de la sesion de pago: exito con url o error controlado.
+interface CheckoutSessionResult {
+  url?: string;
+  sessionId?: string;
+  error?: string;
+}
 
 @Component({
   selector: 'app-checkout',
   standalone: true,
-  imports: [RouterLink, CurrencyPipe, ReactiveFormsModule],
+  imports: [RouterLink, CurrencyPipe, ReactiveFormsModule, ImgFallbackDirective],
   template: `
     <div class="checkout">
       <h1 class="checkout__title">Finalizar compra</h1>
@@ -84,10 +94,14 @@ import { environment } from '../../../../../environments/environment';
             <h2>Resumen del pedido</h2>
 
             @for (item of cartStore.items(); track item.id) {
+              @if (item.product) {
               <div class="summary-item">
-                <img [src]="(item.product.images ?? [])[0] || 'https://placehold.co/100x100/eee/333?text=N/A'"
-                     [alt]="item.product.name"
-                     class="summary-item__img" />
+                <img [src]="(item.product.images ?? [])[0] || placeholder"
+                      [alt]="item.product.name"
+                      class="summary-item__img"
+                      width="60" height="60"
+                      loading="lazy"
+                      appImgFallback />
                 <div class="summary-item__info">
                   <p class="summary-item__name">{{ item.product.name }}</p>
                   @if (item.size) {
@@ -102,6 +116,7 @@ import { environment } from '../../../../../environments/environment';
                   {{ (item.product.price * item.quantity) | currency:'EUR':'symbol':'1.2-2':'es' }}
                 </p>
               </div>
+              }
             }
 
             <div class="summary-total">
@@ -113,7 +128,7 @@ import { environment } from '../../../../../environments/environment';
               <div class="checkout__error">{{ errorMessage() }}</div>
             }
 
-            <button class="btn-pay"
+            <button type="button" class="btn-pay"
                     [disabled]="isProcessing() || checkoutForm.invalid"
                     (click)="placeOrder()">
               @if (isProcessing()) {
@@ -240,11 +255,12 @@ export class CheckoutComponent {
   private platformId = inject(PLATFORM_ID);
 
   readonly checkoutForm = this.fb.group({
-    shippingName: ['', Validators.required],
+    // Mismos mínimos que el backend (ValidationPipe daría 400 si no):
+    shippingName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
     shippingEmail: ['', [Validators.required, Validators.email]],
     shippingPhone: [''],
-    shippingAddress: ['', Validators.required],
-    shippingCity: ['', Validators.required],
+    shippingAddress: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(300)]],
+    shippingCity: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
     shippingPostalCode: ['', [Validators.required, Validators.pattern(/^\d{5}$/)]],
     shippingCountry: ['España'],
     notes: [''],
@@ -252,6 +268,7 @@ export class CheckoutComponent {
 
   readonly isProcessing = signal(false);
   readonly errorMessage = signal('');
+  protected readonly placeholder = PRODUCT_PLACEHOLDER;
 
   constructor() {
     this.title.setTitle(`Finalizar compra — ${environment.titleSuffix}`);
@@ -266,24 +283,48 @@ export class CheckoutComponent {
     this.isProcessing.set(true);
     this.errorMessage.set('');
 
+    const emptyToUndefined = (s: string | null | undefined): string | undefined => {
+      const t = (s ?? '').trim();
+      return t ? t : undefined;
+    };
+    const v = this.checkoutForm.value;
+    const form: CheckoutForm = {
+      shippingName: v.shippingName ?? '',
+      shippingEmail: v.shippingEmail ?? '',
+      shippingPhone: emptyToUndefined(v.shippingPhone),
+      shippingAddress: v.shippingAddress ?? '',
+      shippingCity: v.shippingCity ?? '',
+      shippingPostalCode: v.shippingPostalCode ?? '',
+      shippingCountry: v.shippingCountry ?? 'España',
+      notes: emptyToUndefined(v.notes),
+    };
+
     this.shopService.createCheckoutSession({
       sessionId: this.cartStore.sessionId(),
-      form: this.checkoutForm.value as any,
+      form,
     }).pipe(
-      catchError((err) => {
+      catchError((err: { error?: { message?: string | string[]; error?: string } }) => {
         this.isProcessing.set(false);
-        this.errorMessage.set(err.error?.message || err.error?.error || 'Error al procesar el pago. Inténtalo de nuevo.');
+        const raw = err.error?.message || err.error?.error;
+        const msg = Array.isArray(raw) ? raw.join('. ') : raw;
+        this.errorMessage.set(msg || 'Error al procesar el pago. Inténtalo de nuevo.');
         return of(null);
       }),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(result => {
+    ).subscribe((result: CheckoutSessionResult | null) => {
       if (result?.url) {
         if (isPlatformBrowser(this.platformId)) {
           window.location.href = result.url;
         }
+      } else if (result?.error) {
+        this.isProcessing.set(false);
+        this.errorMessage.set(result.error);
       } else if (result) {
         this.isProcessing.set(false);
-        this.errorMessage.set((result as any).error || 'Error al crear la sesión de pago.');
+        this.errorMessage.set('Error al crear la sesión de pago.');
+      } else {
+        this.isProcessing.set(false);
+        this.errorMessage.set('Error al procesar el pago. Inténtalo de nuevo.');
       }
     });
   }

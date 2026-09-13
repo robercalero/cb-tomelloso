@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal, computed, PLATFORM_ID } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal, computed, PLATFORM_ID, afterNextRender } from '@angular/core';
 import { Title, Meta } from '@angular/platform-browser';
 import { isPlatformBrowser } from '@angular/common';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -61,7 +61,12 @@ export class AgendaComponent implements OnInit {
   private resultsResolved = false;
   private allResolved = false;
 
-  readonly competitionTypes = ['Todas', '1ª Autonómica CLM', 'Copa CLM'];
+  // Opciones derivadas de los datos (no hardcodeadas): cualquier
+  // competición nueva aparece sola en el filtro.
+  readonly competitionTypes = computed(() => [
+    'Todas',
+    ...Array.from(new Set(this.matches().map(m => m.competition).filter(Boolean))).sort(),
+  ]);
 
   ngOnInit(): void {
     this.title.setTitle(`Agenda / Partidos - ${environment.titleSuffix}`);
@@ -77,32 +82,54 @@ export class AgendaComponent implements OnInit {
     'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
   ];
 
-  readonly calendarDays = signal<number[]>([]);
+  // Mes visible determinista: enero-2024 en servidor Y en primer render
+  // de cliente (evita hydration mismatch); tras hidratar se sincroniza
+  // al mes real solo en navegador.
+  readonly viewDate = signal(new Date(2024, 0, 1));
 
-  private generateCalendarDays(): number[] {
-    const now = new Date();
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    return Array.from({ length: daysInMonth }, (_, i) => i + 1);
-  }
+  readonly calendarDays = computed(() => {
+    const v = this.viewDate();
+    return Array.from(
+      { length: new Date(v.getFullYear(), v.getMonth() + 1, 0).getDate() },
+      (_, i) => i + 1,
+    );
+  });
 
-  get currentMonthYear(): string {
-    const now = isPlatformBrowser(this.platformId) ? new Date() : new Date(2024, 0, 1);
-    return `${this.monthNames[now.getMonth()]} ${now.getFullYear()}`;
+  readonly currentMonthYear = computed(() => {
+    const v = this.viewDate();
+    return `${this.monthNames[v.getMonth()]} ${v.getFullYear()}`;
+  });
+
+  readonly calendarMap = computed(() => {
+    const ref = this.viewDate();
+    const map = new Map<number, Match[]>();
+    for (const m of this.matches()) {
+      const date = this.parseLocalDate(m.matchDate);
+      if (date.getMonth() !== ref.getMonth() || date.getFullYear() !== ref.getFullYear()) continue;
+      const arr = map.get(date.getDate()) ?? [];
+      arr.push(m);
+      map.set(date.getDate(), arr);
+    }
+    return map;
+  });
+
+  /** 'YYYY-MM-DD' (columna DATE) como fecha local: new Date(str)
+   * lo interpreta en UTC y desplaza el día en zonas UTC+X. */
+  private parseLocalDate(iso: string): Date {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
   }
 
   getMatchesForDay(day: number): Match[] {
-    return this.matches().filter(m => {
-      const date = new Date(m.matchDate);
-      const ref = isPlatformBrowser(this.platformId) ? new Date() : new Date(2024, 0, 1);
-      return date.getDate() === day &&
-        date.getMonth() === ref.getMonth() &&
-        date.getFullYear() === ref.getFullYear();
-    });
+    return this.calendarMap().get(day) ?? [];
   }
 
   constructor() {
     if (isPlatformBrowser(this.platformId)) {
-      this.calendarDays.set(this.generateCalendarDays());
+      afterNextRender(() => {
+        const now = new Date();
+        this.viewDate.set(new Date(now.getFullYear(), now.getMonth(), 1));
+      });
     }
     effect(() => {
       this.upcomingMatches();

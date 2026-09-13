@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { ContactMessage } from '../../../models/contact-message.model';
 
 @Component({
@@ -43,7 +44,9 @@ import { ContactMessage } from '../../../models/contact-message.model';
             <div class="message-detail__header">
               <h2>{{ msg.subject }}</h2>
               <div class="message-detail__actions">
-                <button class="btn btn--sm btn--danger" (click)="deleteMessage(msg.id)" title="Eliminar mensaje">🗑️</button>
+                @if (isAdmin()) {
+                  <button class="btn btn--sm btn--danger" type="button" (click)="deleteMessage(msg.id)" title="Eliminar mensaje">🗑️</button>
+                }
                 <button class="btn btn--sm" (click)="closeMessage()">✕</button>
               </div>
             </div>
@@ -94,6 +97,8 @@ import { ContactMessage } from '../../../models/contact-message.model';
 })
 export class AdminMessagesComponent {
   private api = inject(ApiService);
+  private authService = inject(AuthService);
+  readonly isAdmin = this.authService.isAdmin;
   private destroyRef = inject(DestroyRef);
 
   readonly messages = signal<ContactMessage[]>([]);
@@ -133,6 +138,7 @@ export class AdminMessagesComponent {
   deleteMessage(id: number): void {
     if (!confirm('¿Eliminar este mensaje?')) return;
     this.api.delete(`contact/${id}`).pipe(
+      catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: () => {

@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, HostListener, inject, OnInit, signal, PLATFORM_ID } from '@angular/core';
-import { DomSanitizer, Title, Meta } from '@angular/platform-browser';
+import { ChangeDetectionStrategy, Component, computed, HostListener, inject, OnInit, OnDestroy, signal, PLATFORM_ID } from '@angular/core';
+import { DomSanitizer, Title, Meta, SafeResourceUrl } from '@angular/platform-browser';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,12 +10,39 @@ import { GalleryService, GalleryItem } from '../../core/services/gallery.service
 import { InstagramService } from '../../core/services/instagram.service';
 import { environment } from '../../../environments/environment';
 import { resolveApiUrl } from '../../core/utils/api-url.utils';
+import { ImgFallbackDirective } from '../../shared/directives/img-fallback.directive';
 
 interface GalleryImage {
   id: number;
   src: string;
   title: string;
   category: string;
+}
+
+/**
+ * Solo permite embeds de proveedores conocidos o mp4/webm directos.
+ * Devuelve null para watch-URLs sin normalizar, dominios ajenos y
+ * esquemas activos: el iframe nunca recibe una URL sin validar.
+ */
+function toEmbedUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw, 'http://localhost');
+    const host = u.hostname.replace(/^www\./, '');
+    if ((host === 'youtube.com' || host === 'youtube-nocookie.com') && u.pathname.startsWith('/embed/')) return raw;
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const v = u.searchParams.get('v');
+      if (u.pathname === '/watch' && v) return `https://www.youtube-nocookie.com/embed/${v}`;
+      const short = u.pathname.match(/^\/(shorts|live|embed)\/([\w-]{6,})/);
+      if (short) return `https://www.youtube-nocookie.com/embed/${short[2]}`;
+    }
+    if (host === 'youtu.be') {
+      const id = u.pathname.slice(1).split(/[?#]/)[0];
+      if (id) return `https://www.youtube-nocookie.com/embed/${id}`;
+    }
+    if (host === 'player.vimeo.com' && u.pathname.startsWith('/video/')) return raw;
+    if (/\.(mp4|webm)(\?|#|$)/i.test(u.pathname)) return raw;
+  } catch { /* URL inválida: se descarta */ }
+  return null;
 }
 
 @Component({
@@ -26,13 +53,14 @@ interface GalleryImage {
     MatIconModule,
     MatButtonModule,
     DatePipe,
-    RouterLink
+    RouterLink,
+    ImgFallbackDirective
   ],
   templateUrl: './gallery.component.html',
   styleUrl: './gallery.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class GalleryComponent implements OnInit {
+export class GalleryComponent implements OnInit, OnDestroy {
   private platformId = inject(PLATFORM_ID);
   private title = inject(Title);
   private meta = inject(Meta);
@@ -78,18 +106,21 @@ export class GalleryComponent implements OnInit {
   }
 
   readonly videos = computed(() =>
-    this.galleryItems().filter(item => item.mediaType === 'video').map(v => ({
-      id: `v-${v.id}`,
-      title: v.title || v.eventName || '',
-      embedUrl: v.url,
-    }))
+    this.galleryItems()
+      .filter(item => item.mediaType === 'video')
+      .map(v => ({
+        id: `v-${v.id}`,
+        title: v.title || v.eventName || '',
+        embedUrl: toEmbedUrl(resolveApiUrl(v.url)),
+      }))
+      .filter((v): v is { id: string; title: string; embedUrl: string } => v.embedUrl !== null)
   );
 
   readonly safeVideoUrl = computed(() =>
     this.videos().reduce((acc, v) => {
       acc[v.id] = this.sanitizer.bypassSecurityTrustResourceUrl(v.embedUrl);
       return acc;
-    }, {} as Record<string, any>)
+    }, {} as Record<string, SafeResourceUrl>)
   );
 
   readonly instagramPosts = computed(() =>
@@ -106,6 +137,7 @@ export class GalleryComponent implements OnInit {
   );
 
   private previousActiveElement: HTMLElement | null = null;
+  private focusTimeout: ReturnType<typeof setTimeout> | null = null;
 
   readonly gradientColors = [
     'linear-gradient(135deg, #D4A017, #E8B830)',
@@ -121,6 +153,10 @@ export class GalleryComponent implements OnInit {
     this.meta.updateTag({ name: 'description', content: 'Galería de imágenes y vídeos del Club Baloncesto Tomelloso.' });
   }
 
+  ngOnDestroy(): void {
+    if (this.focusTimeout !== null) clearTimeout(this.focusTimeout);
+  }
+
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.selectedImage.set(null);
@@ -133,6 +169,7 @@ export class GalleryComponent implements OnInit {
 
   closeLightbox(): void {
     this.selectedImage.set(null);
-    setTimeout(() => this.previousActiveElement?.focus(), 100);
+    if (this.focusTimeout !== null) clearTimeout(this.focusTimeout);
+    this.focusTimeout = setTimeout(() => this.previousActiveElement?.focus(), 100);
   }
 }

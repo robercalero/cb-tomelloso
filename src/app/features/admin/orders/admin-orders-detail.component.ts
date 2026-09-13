@@ -17,13 +17,15 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   refunded: 'Reembolsado',
 };
 const VALID_TRANSITIONS: Record<string, string[]> = {
+  // Idénticas al backend (orders.service validTransitions): solo se
+  // ofrecen transiciones legales para no recibir 400.
   pending: ['paid', 'cancelled'],
-  paid: ['pending', 'processing', 'refunded'],
-  processing: ['paid', 'shipped'],
-  shipped: ['processing', 'delivered'],
-  delivered: ['shipped'],
-  cancelled: ['pending'],
-  refunded: ['paid'],
+  paid: ['processing', 'refunded'],
+  processing: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [],
+  cancelled: [],
+  refunded: [],
 };
 
 @Component({
@@ -50,7 +52,7 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
               <dd>#{{ o.orderNumber }}</dd>
               <dt>Estado</dt>
               <dd>
-                <select class="status-select" [value]="o.status" (change)="updateStatus($any($event.target).value)">
+                <select class="status-select" [value]="o.status" (change)="updateStatus(targetValue($event))">
                   @for (opt of allowedOptions(o.status); track opt) {
                     <option [value]="opt">{{ ORDER_STATUS_LABELS[opt] || opt }}</option>
                   }
@@ -60,9 +62,9 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
                 <dt>N&ordm; seguimiento</dt>
                 <dd>
                   <input class="tracking-input" type="text"
-                         [value]="o.trackingNumber ?? ''"
-                         (change)="updateTrackingNumber($any($event.target).value)"
-                         placeholder="Añadir nº de seguimiento" />
+                          [value]="o.trackingNumber ?? ''"
+                          (change)="updateTrackingNumber(targetValue($event))"
+                          placeholder="Añadir nº de seguimiento" />
                 </dd>
               }
               <dt>Fecha</dt>
@@ -217,27 +219,43 @@ export class AdminOrdersDetailComponent {
   }
 
   updateStatus(status: string): void {
-    const current = this.order();
-    if (!current) return;
-    this.api.patch<Order>(`shop/orders/${current.id}/status`, { status }).pipe(
+    const prev = this.order();
+    if (!prev) return;
+    this.error.set('');
+    this.api.patch<Order>(`shop/orders/${prev.id}/status`, { status }).pipe(
       catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(() => {
-      this.order.set({ ...current, status: status as Order['status'] });
+    ).subscribe((result) => {
+      if (result !== null) {
+        this.order.set({ ...prev, status: result.status });
+      } else {
+        this.order.set(prev);
+        this.error.set('No se pudo actualizar el estado del pedido.');
+      }
     });
   }
 
   updateTrackingNumber(trackingNumber: string): void {
-    const current = this.order();
-    if (!current) return;
-    this.api.patch<Order>(`shop/orders/${current.id}/status`, {
-      status: current.status,
+    const prev = this.order();
+    if (!prev) return;
+    this.error.set('');
+    this.api.patch<Order>(`shop/orders/${prev.id}/status`, {
+      status: prev.status,
       trackingNumber,
     }).pipe(
       catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(() => {
-      this.order.set({ ...current, trackingNumber });
+    ).subscribe((result) => {
+      if (result !== null) {
+        this.order.set({ ...prev, trackingNumber: result.trackingNumber ?? trackingNumber });
+      } else {
+        this.order.set(prev);
+        this.error.set('No se pudo guardar el número de seguimiento.');
+      }
     });
+  }
+
+  protected targetValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
   }
 }

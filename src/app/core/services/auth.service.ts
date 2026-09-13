@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Observable, Subject, tap, catchError, of, throwError } from 'rxjs';
+import { Observable, Subject, tap, catchError, of, throwError, timeout, finalize } from 'rxjs';
 import { getApiBaseUrl } from '../utils/api-url.utils';
 
 export interface AuthUser {
@@ -41,6 +41,23 @@ export class AuthService {
     this._currentUser.set(user);
   }
 
+  private _userRequest: Observable<AuthUser | null> | null = null;
+
+  /** Garantiza currentUser cuando hay token válido pero el usuario aún no se cargó
+   * (p. ej. APP_INITIALIZER con backend frío). Comparte la petición en vuelo. */
+  ensureUserLoaded(): Observable<AuthUser | null> {
+    if (this._currentUser() || !this.isBrowser()) return of(this._currentUser());
+    if (!this._userRequest) {
+      this._userRequest = this.http.get<AuthUser>(`${this.baseUrl}/me`).pipe(
+        timeout(8_000),
+        tap(user => { this._currentUser.set(user); }),
+        catchError(() => of(null)),
+        finalize(() => { this._userRequest = null; }),
+      );
+    }
+    return this._userRequest;
+  }
+
   private readonly TOKEN_KEY = 'cb_access_token';
   private readonly REFRESH_KEY = 'cb_refresh_token';
 
@@ -61,7 +78,8 @@ export class AuthService {
   }
 
   logout() {
-    return this.http.post(`${this.baseUrl}/logout`, {}).pipe(
+    // El back responde 204 sin cuerpo: tipado void, no JSON.
+    return this.http.post<void>(`${this.baseUrl}/logout`, {}).pipe(
       tap(() => this.clearSession()),
       catchError(() => { this.clearSession(); return of(null); }),
     );
@@ -75,9 +93,10 @@ export class AuthService {
     if (!this.isBrowser()) return of(null);
     const refresh_token = localStorage.getItem(this.REFRESH_KEY);
     if (!refresh_token) return of(null);
-    return this.http.post<{ accessToken: string }>(`${this.baseUrl}/refresh`, { refreshToken: refresh_token }).pipe(
+    return this.http.post<{ accessToken: string; refreshToken?: string }>(`${this.baseUrl}/refresh`, { refreshToken: refresh_token }).pipe(
       tap(res => {
         localStorage.setItem(this.TOKEN_KEY, res.accessToken);
+        if (res.refreshToken) localStorage.setItem(this.REFRESH_KEY, res.refreshToken);
         this._token.set(res.accessToken);
       }),
       catchError(() => {

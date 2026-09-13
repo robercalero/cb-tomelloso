@@ -1,21 +1,30 @@
-import { ChangeDetectionStrategy, Component, inject, signal, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal, OnInit, DestroyRef } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CurrencyPipe, DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Title } from '@angular/platform-browser';
 import { ShopService } from '../../../../core/services/shop.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, of, switchMap } from 'rxjs';
+import { ImgFallbackDirective } from '../../../../shared/directives/img-fallback.directive';
 import { Order } from '../../../../models/shop.model';
 import { environment } from '../../../../../environments/environment';
 
 @Component({
   selector: 'app-order-confirmation',
   standalone: true,
-  imports: [RouterLink, CurrencyPipe, DatePipe],
+  imports: [RouterLink, CurrencyPipe, DatePipe, FormsModule, ImgFallbackDirective],
   template: `
     <div class="confirmation">
       @if (order(); as o) {
         <div class="confirmation__card">
-          <div class="confirmation__icon">&#10003;</div>
-          <h1 class="confirmation__title">Pedido confirmado</h1>
+          @if (o.status === 'cancelled') {
+            <div class="confirmation__icon confirmation__icon--cancelled">&#10005;</div>
+            <h1 class="confirmation__title">Pedido cancelado</h1>
+          } @else {
+            <div class="confirmation__icon">&#10003;</div>
+            <h1 class="confirmation__title">Pedido confirmado</h1>
+          }
           <p class="confirmation__number">N.&ordm; de pedido: <strong>{{ o.orderNumber }}</strong></p>
           <p class="confirmation__status">Estado: {{ statusLabel(o.status) }}</p>
 
@@ -28,7 +37,7 @@ import { environment } from '../../../../../environments/environment';
                 <div class="confirmation-item">
                   @if (item.imageUrl) {
                     <img [src]="item.imageUrl" [alt]="item.productName"
-                         class="confirmation-item__img" />
+                         class="confirmation-item__img" appImgFallback />
                   }
                   <div class="confirmation-item__info">
                     <p class="confirmation-item__name">{{ item.productName }}</p>
@@ -69,7 +78,10 @@ import { environment } from '../../../../../environments/environment';
         <div class="confirmation__loading">Cargando pedido...</div>
       } @else {
         <div class="confirmation__error">
-          <p>No se encontr&oacute; el pedido.</p>
+          <p>No se encontr&oacute; el pedido. El enlace debe incluir tu email (rev&iacute;salo desde tu correo).</p>
+          <p>Si lo abriste sin email, escr&iacute;belo aqu&iacute;:</p>
+          <input type="email" [(ngModel)]="emailInput" placeholder="tu@email.com" class="email-retry" />
+          <button type="button" (click)="retryWithEmail()" class="btn-continue">Buscar pedido</button>
           <a routerLink="/tienda" class="btn-continue">Ir a la tienda</a>
         </div>
       }
@@ -91,6 +103,7 @@ import { environment } from '../../../../../environments/environment';
       display: flex; align-items: center; justify-content: center;
       font-size: 1.8rem; margin: 0 auto 1rem;
     }
+    .confirmation__icon--cancelled { background: #c0392b; }
     .confirmation__title {
       font-family: var(--font-heading);
       font-size: 1.8rem; font-weight: 800;
@@ -151,12 +164,14 @@ import { environment } from '../../../../../environments/environment';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OrderConfirmationComponent implements OnInit {
-  private route = inject(ActivatedRoute);
+   private route = inject(ActivatedRoute);
   private shopService = inject(ShopService);
   private title = inject(Title);
+  private destroyRef = inject(DestroyRef);
 
   readonly order = signal<Order | null>(null);
   readonly isLoading = signal(true);
+  readonly emailInput = signal('');
 
   readonly statusLabel = (status: string): string => {
     const labels: Record<string, string> = {
@@ -176,17 +191,38 @@ export class OrderConfirmationComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const param = this.route.snapshot.paramMap.get('orderNumber');
-    if (!param) {
+    // Suscrito a paramMap (no snapshot): Angular reutiliza el componente
+    // al navegar de un pedido a otro y el snapshot mostraría el viejo.
+    this.route.paramMap.pipe(
+      switchMap(params => {
+        const param = params.get('orderNumber');
+        this.order.set(null);
+        this.isLoading.set(true);
+        if (!param) {
+          this.isLoading.set(false);
+          return of(null);
+        }
+        const obs = param.startsWith('cs_')
+          ? this.shopService.getOrderByStripeSession(param)
+          : this.shopService.getOrderByNumber(param, this.route.snapshot.queryParamMap.get('email') ?? undefined);
+        return obs.pipe(catchError(() => of(null)));
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(o => {
+      this.order.set(o);
       this.isLoading.set(false);
-      return;
-    }
+    });
+  }
 
-    const obs = param.startsWith('cs_')
-      ? this.shopService.getOrderByStripeSession(param)
-      : this.shopService.getOrderByNumber(param);
-
-    obs.subscribe(o => {
+  retryWithEmail(): void {
+    const param = this.route.snapshot.paramMap.get('orderNumber');
+    const email = this.emailInput().trim();
+    if (!param || param.startsWith('cs_') || !email) return;
+    this.isLoading.set(true);
+    this.shopService.getOrderByNumber(param, email).pipe(
+      catchError(() => of(null)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(o => {
       this.order.set(o);
       this.isLoading.set(false);
     });

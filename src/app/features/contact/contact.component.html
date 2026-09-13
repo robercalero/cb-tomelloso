@@ -78,9 +78,9 @@
               @if (isSubmitted()) {
                 <div class="success-message">
                   <mat-icon>check_circle</mat-icon>
-                  <h3>¡Mensaje enviado!</h3>
+                  <h2 #contactSuccessTitle tabindex="-1" class="success-title">¡Mensaje enviado!</h2>
                   <p>Gracias por contactar con el CB Tomelloso. Te responderemos lo antes posible.</p>
-                  <button mat-raised-button color="primary" (click)="isSubmitted.set(false)">
+                  <button type="button" mat-raised-button color="primary" (click)="isSubmitted.set(false)">
                     Enviar otro mensaje
                   </button>
                 </div>
@@ -145,12 +145,12 @@
                     }
                   </div>
 
-                  @if (errorMessage()) {
-                    <div class="error-message" role="alert">{{ errorMessage() }}</div>
+                  @if (contactError()) {
+                    <div class="error-message" role="alert">{{ contactError() }}</div>
                   }
-                  <button type="submit" mat-raised-button color="primary" class="submit-btn" [disabled]="isSending()">
+                  <button type="submit" mat-raised-button color="primary" class="submit-btn" [disabled]="isSendingContact()">
                     <mat-icon>send</mat-icon>
-                    {{ isSending() ? 'Enviando...' : 'Enviar mensaje' }}
+                    {{ isSendingContact() ? 'Enviando...' : 'Enviar mensaje' }}
                   </button>
                 </form>
               }
@@ -161,9 +161,9 @@
               @if (isMemberSubmitted()) {
                 <div class="success-message">
                   <mat-icon>check_circle</mat-icon>
-                  <h3>¡Solicitud enviada!</h3>
+                  <h2 #memberSuccessTitle tabindex="-1" class="success-title">¡Solicitud enviada!</h2>
                   <p>Gracias por querer formar parte del CB Tomelloso. Te contactaremos con los detalles para formalizar tu inscripción.</p>
-                  <button mat-raised-button color="primary" (click)="isMemberSubmitted.set(false)">
+                  <button type="button" mat-raised-button color="primary" (click)="isMemberSubmitted.set(false)">
                     Nueva solicitud
                   </button>
                 </div>
@@ -221,22 +221,12 @@
                     </select>
                   </div>
 
-                  <div class="form-field">
-                    <label for="member-msg">Notas</label>
-                    <textarea
-                      id="member-msg"
-                      formControlName="message"
-                      rows="3"
-                      placeholder="¿Algo que quieras añadir?"
-                    ></textarea>
-                  </div>
-
-                  @if (errorMessage()) {
-                    <div class="error-message" role="alert">{{ errorMessage() }}</div>
+                  @if (memberError()) {
+                    <div class="error-message" role="alert">{{ memberError() }}</div>
                   }
-                  <button type="submit" mat-raised-button color="accent" class="submit-btn" [disabled]="isSending()">
+                  <button type="submit" mat-raised-button color="accent" class="submit-btn" [disabled]="isSendingMember()">
                     <mat-icon>person_add</mat-icon>
-                    {{ isSending() ? 'Enviando...' : 'Solicitar adhesión' }}
+                    {{ isSendingMember() ? 'Enviando...' : 'Solicitar adhesión' }}
                   </button>
                 </form>
               }

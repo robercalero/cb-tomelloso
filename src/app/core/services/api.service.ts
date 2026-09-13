@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, isDevMode } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, throwError } from 'rxjs';
 import { timeout, catchError } from 'rxjs/operators';
@@ -15,7 +15,7 @@ export class ApiService {
     return source.pipe(
       timeout(REQUEST_TIMEOUT),
       catchError(err => {
-        if (err.name === 'TimeoutError') {
+        if (err.name === 'TimeoutError' && isDevMode()) {
           console.warn(`[ApiService] Request timed out after ${REQUEST_TIMEOUT}ms`);
         }
         return throwError(() => err);

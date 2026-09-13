@@ -32,8 +32,8 @@ export class FooterComponent {
   ];
 
   readonly legalLinks = [
-    { label: 'Política de Privacidad', path: '/club' },
-    { label: 'Aviso Legal', path: '/club' },
-    { label: 'Política de Cookies', path: '/club' }
+    { label: 'Política de Privacidad', path: '/legal' },
+    { label: 'Aviso Legal', path: '/legal' },
+    { label: 'Política de Cookies', path: '/legal' }
   ];
 }

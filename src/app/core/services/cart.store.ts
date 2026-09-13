@@ -6,6 +6,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ShopService } from './shop.service';
 import { CartItem } from '../../models/shop.model';
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
 @Injectable({ providedIn: 'root' })
 export class CartStore {
   private shopService = inject(ShopService);
@@ -26,11 +29,16 @@ export class CartStore {
     this._items().reduce((sum, item) => sum + item.quantity, 0)
   );
 
-  readonly total = computed(() =>
-    this._items().reduce((sum, item) =>
-      sum + (Number(item.product?.price ?? 0) * item.quantity), 0
-    )
-  );
+  // Redondeo a céntimos + guarda ante precios no numéricos: el backend
+  // suma líneas ya redondeadas y Stripe compara al céntimo.
+  readonly total = computed(() => {
+    const sum = this._items().reduce((acc, item) => {
+      const price = Number(item.product?.price ?? 0);
+      if (!Number.isFinite(price)) return acc;
+      return acc + price * item.quantity;
+    }, 0);
+    return round2(sum);
+  });
 
   readonly isEmpty = computed(() => this._items().length === 0);
 

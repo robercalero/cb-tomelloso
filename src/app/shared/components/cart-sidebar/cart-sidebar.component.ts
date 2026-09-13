@@ -3,11 +3,12 @@ import { RouterLink } from '@angular/router';
 import { CurrencyPipe } from '@angular/common';
 import { CartStore } from '../../../core/services/cart.store';
 import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
+import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
 
 @Component({
   selector: 'app-cart-sidebar',
   standalone: true,
-  imports: [RouterLink, CurrencyPipe],
+  imports: [RouterLink, CurrencyPipe, ImgFallbackDirective],
   template: `
     <div class="cart-overlay"
          [class.cart-overlay--visible]="cartStore.isOpen()"
@@ -15,17 +16,17 @@ import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
          aria-hidden="true"></div>
 
     <aside class="cart-sidebar"
-           [class.cart-sidebar--open]="cartStore.isOpen()"
-           role="dialog"
-           aria-label="Carrito de compra"
-           [attr.aria-hidden]="!cartStore.isOpen()"
-           [attr.inert]="!cartStore.isOpen() ? '' : null">
+            [class.cart-sidebar--open]="cartStore.isOpen()"
+            role="dialog"
+            aria-label="Carrito de compra"
+            [attr.aria-hidden]="!cartStore.isOpen() ? 'true' : null"
+            [inert]="!cartStore.isOpen()">
 
       <div class="cart-sidebar__header">
         <h2 class="cart-sidebar__title">
           Carrito ({{ cartStore.itemCount() }})
         </h2>
-        <button class="cart-sidebar__close"
+        <button type="button" class="cart-sidebar__close"
                 (click)="cartStore.closeCart()"
                 aria-label="Cerrar carrito">&times;</button>
       </div>
@@ -39,11 +40,14 @@ import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
           </div>
         } @else {
           @for (item of cartStore.items(); track item.id) {
+            @if (item.product) {
             <div class="cart-item">
               <img [src]="(item.product.images ?? [])[0] || placeholder"
-                   [alt]="item.product.name"
-                   class="cart-item__img"
-                   loading="lazy" />
+                    [alt]="item.product.name"
+                    class="cart-item__img"
+                    width="64" height="64"
+                    loading="lazy"
+                    appImgFallback />
               <div class="cart-item__info">
                 <p class="cart-item__name">{{ item.product.name }}</p>
                 @if (item.size) {
@@ -53,20 +57,21 @@ import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
                   <p class="cart-item__variant">Color: {{ item.color }}</p>
                 }
                 <div class="cart-item__controls">
-                  <button (click)="cartStore.updateQuantity(item.id, item.quantity - 1)">&minus;</button>
+                  <button type="button" (click)="cartStore.updateQuantity(item.id, item.quantity - 1)" [attr.aria-label]="'Reducir cantidad de ' + item.product.name">&minus;</button>
                   <span>{{ item.quantity }}</span>
-                  <button (click)="cartStore.updateQuantity(item.id, item.quantity + 1)">+</button>
+                  <button type="button" (click)="cartStore.updateQuantity(item.id, item.quantity + 1)" [attr.aria-label]="'Aumentar cantidad de ' + item.product.name">+</button>
                 </div>
               </div>
               <div class="cart-item__price-col">
                 <p class="cart-item__price">
                   {{ (item.product.price * item.quantity) | currency:'EUR':'symbol':'1.2-2':'es' }}
                 </p>
-                <button class="cart-item__remove"
+                <button type="button" class="cart-item__remove"
                         (click)="cartStore.removeItem(item.id)"
-                        aria-label="Eliminar producto">&times;</button>
+                        [attr.aria-label]="'Eliminar ' + item.product.name + ' del carrito'">&times;</button>
               </div>
             </div>
+            }
           }
         }
       </div>
@@ -82,7 +87,7 @@ import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
              class="btn-checkout">
             Finalizar compra
           </a>
-          <button (click)="cartStore.clearCart()" class="btn-clear">
+          <button type="button" (click)="cartStore.clearCart()" class="btn-clear">
             Vaciar carrito
           </button>
         </div>

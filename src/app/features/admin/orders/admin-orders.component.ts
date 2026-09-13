@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, signal, DestroyRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, DestroyRef } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { Order } from '../../../models/shop.model';
 
 const STATUS_OPTIONS = ['pending', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'];
@@ -17,13 +18,14 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   refunded: 'Reembolsado',
 };
 const ORDER_TRANSITIONS: Record<string, string[]> = {
+  // Idénticas al backend (orders.service validTransitions).
   pending: ['paid', 'cancelled'],
-  paid: ['pending', 'processing', 'refunded'],
-  processing: ['paid', 'shipped'],
-  shipped: ['processing', 'delivered'],
-  delivered: ['shipped'],
-  cancelled: ['pending'],
-  refunded: ['paid'],
+  paid: ['processing', 'refunded'],
+  processing: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [],
+  cancelled: [],
+  refunded: [],
 };
 
 @Component({
@@ -61,9 +63,9 @@ const ORDER_TRANSITIONS: Record<string, string[]> = {
                     class="status-select"
                     [value]="order.status"
                     [disabled]="updating() === order.id"
-                    (change)="updateStatus(order.id, $any($event.target).value)"
+                    (change)="updateStatus(order.id, targetValue($event))"
                   >
-                    @for (opt of allowedOptions(order.status); track opt) {
+                    @for (opt of allowedOptionsMap().get(order.id) ?? [order.status]; track opt) {
                       <option [value]="opt">{{ ORDER_STATUS_LABELS[opt] || opt }}</option>
                     }
                   </select>
@@ -83,7 +85,7 @@ const ORDER_TRANSITIONS: Record<string, string[]> = {
       </div>
       @if (hasMore()) {
         <div class="load-more">
-          <button class="btn btn--load" [disabled]="loading()" (click)="loadOrders(true)">
+          <button type="button" class="btn btn--load" [disabled]="loading()" (click)="loadOrders(true)">
             {{ loading() ? 'Cargando…' : 'Cargar más pedidos' }}
           </button>
         </div>
@@ -113,6 +115,7 @@ const ORDER_TRANSITIONS: Record<string, string[]> = {
 })
 export class AdminOrdersComponent {
   private api = inject(ApiService);
+  private toast = inject(ToastService);
   private destroyRef = inject(DestroyRef);
 
   readonly orders = signal<Order[]>([]);
@@ -124,10 +127,15 @@ export class AdminOrdersComponent {
   protected readonly STATUS_OPTIONS = STATUS_OPTIONS;
   protected readonly ORDER_STATUS_LABELS = ORDER_STATUS_LABELS;
 
-  allowedOptions(current: string): string[] {
-    const t = ORDER_TRANSITIONS[current];
-    return t ? [current, ...t] : [current];
-  }
+  // Opciones de transicion por id de pedido (evita recalcular en cada CD).
+  readonly allowedOptionsMap = computed(() => {
+    const map = new Map<number, string[]>();
+    for (const o of this.orders()) {
+      const t = ORDER_TRANSITIONS[o.status];
+      map.set(o.id, t ? [o.status, ...t] : [o.status]);
+    }
+    return map;
+  });
 
   constructor() {
     this.loadOrders();
@@ -155,13 +163,24 @@ export class AdminOrdersComponent {
   }
 
   updateStatus(id: number, status: string): void {
+    const prev = this.orders();
     this.updating.set(id);
     this.api.patch<Order>(`shop/orders/${id}/status`, { status }).pipe(
       catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(() => {
+    ).subscribe((result) => {
       this.updating.set(null);
-      this.orders.set(this.orders().map(o => o.id === id ? { ...o, status: status as Order['status'] } : o));
+      if (result !== null) {
+        this.orders.set(prev.map(o => o.id === id ? { ...o, status: result.status } : o));
+      } else {
+        // Error: restaura el snapshot previo y avisa.
+        this.orders.set(prev);
+        this.toast.error('No se pudo actualizar el estado del pedido.');
+      }
     });
+  }
+
+  protected targetValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
   }
 }

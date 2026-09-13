@@ -20,8 +20,18 @@ const angularApp = new AngularNodeAppEngine();
 app.use(compression());
 
 app.use(helmet({
-  contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false,
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      connectSrc: ["'self'", 'http://localhost:*', 'http://127.0.0.1:*', 'https://cb-tomelloso-api.onrender.com'],
+      fontSrc: ["'self'", 'https:', 'data:'],
+      frameSrc: ["'self'", 'https://www.youtube-nocookie.com', 'https://player.vimeo.com'],
+    },
+  },
 }));
 
 app.get('/api/health', (_req, res) => {

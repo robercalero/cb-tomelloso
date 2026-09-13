@@ -1,12 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, DestroyRef } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CurrencyPipe } from '@angular/common';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ShopService } from '../../../../core/services/shop.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { Product } from '../../../../models/shop.model';
+
+const PAGE_LIMIT = 20;
 
 @Component({
   selector: 'app-admin-products',
@@ -43,7 +45,7 @@ import { Product } from '../../../../models/shop.model';
                 <td>
                   <div class="product-cell">
                     @if (product.images?.[0]) {
-                      <img [src]="product.images![0]" [alt]="product.name" class="product-thumb" />
+                      <img [src]="product.images![0]" [alt]="product.name" class="product-thumb" width="40" height="40" loading="lazy" />
                     }
                     <div>
                       <span class="product-name">{{ product.name }}</span>
@@ -71,6 +73,14 @@ import { Product } from '../../../../models/shop.model';
             }
           </tbody>
         </table>
+
+        @if (hasMore()) {
+          <div class="load-more">
+            <button type="button" class="btn-load" [disabled]="loading()" (click)="loadMore()">
+              {{ loading() ? 'Cargando…' : 'Cargar más' }}
+            </button>
+          </div>
+        }
       </div>
     }
   `,
@@ -110,19 +120,50 @@ import { Product } from '../../../../models/shop.model';
     .admin-access-denied {
       text-align: center; padding: 4rem 2rem; color: var(--color-text-muted);
     }
+    .load-more { display: flex; justify-content: center; padding: 1.5rem 0; }
+    .btn-load {
+      padding: 0.6rem 1.5rem; background: var(--color-primary);
+      color: white; border: none; border-radius: var(--radius-md);
+      font-weight: 600; cursor: pointer;
+    }
+    .btn-load:disabled { opacity: 0.5; cursor: not-allowed; }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AdminProductsComponent {
   private shopService = inject(ShopService);
+  private destroyRef = inject(DestroyRef);
   readonly authService = inject(AuthService);
 
-  private readonly response = toSignal(
-    this.shopService.getProducts({ limit: 100 }).pipe(
-      catchError(() => of({ products: [] as Product[], total: 0, pages: 0 }))
-    ),
-    { initialValue: { products: [] as Product[], total: 0, pages: 0 } }
-  );
+  readonly page = signal(1);
+  readonly products = signal<Product[]>([]);
+  readonly totalPages = signal(1);
+  readonly loading = signal(false);
+  readonly hasMore = computed(() => this.page() < this.totalPages());
 
-  readonly products = computed(() => this.response().products);
+  constructor() {
+    this.loadProducts();
+  }
+
+  protected loadMore(): void {
+    if (this.loading() || !this.hasMore()) return;
+    this.page.update(p => p + 1);
+    this.loadProducts(true);
+  }
+
+  private loadProducts(append = false): void {
+    this.loading.set(true);
+    this.shopService.getProducts({ page: this.page(), limit: PAGE_LIMIT }).pipe(
+      catchError(() => of({ products: [] as Product[], total: 0, pages: 1 })),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(res => {
+      this.totalPages.set(Math.max(1, res.pages || 1));
+      if (append) {
+        this.products.update(p => [...p, ...res.products]);
+      } else {
+        this.products.set(res.products);
+      }
+      this.loading.set(false);
+    });
+  }
 }
