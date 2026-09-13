@@ -2,6 +2,7 @@
 // Cuando se implemente: crear ProductReviewModule con CRUD y endpoint de moderación en admin.
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn } from 'typeorm';
 import { Product } from '../../products/entities/product.entity';
+import { User } from '../../../users/entities/user.entity';
 
 @Entity('product_reviews')
 export class ProductReview {
@@ -17,6 +18,10 @@ export class ProductReview {
 
   @Column({ name: 'user_id', type: 'int', nullable: true })
   userId: number | null;
+
+  @ManyToOne(() => User, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'user_id' })
+  user: User | null;
 
   @Column({ type: 'smallint' })
   rating: number;

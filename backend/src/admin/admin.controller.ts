@@ -1,4 +1,4 @@
-import { Controller, Get, Post, UseGuards, Logger } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards, Logger, ForbiddenException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -38,9 +38,12 @@ export class AdminController {
     private readonly configService: ConfigService,
   ) {
     this.baseUrl = this.configService.get<string>('BASE_URL', 'http://localhost:3000');
+    const apiPrefix = (this.configService.get<string>('API_PREFIX', 'api/v1') || 'api/v1').replace(/^\/+|\/+$/g, '');
+    this.proxyBase = `${this.baseUrl}/${apiPrefix}/media/proxy`;
   }
 
   private readonly baseUrl: string;
+  private readonly proxyBase: string;
 
   @Get('stats')
   @ApiOperation({ summary: '[Admin] Obtener estadísticas del dashboard' })
@@ -80,8 +83,12 @@ export class AdminController {
   }
 
   @Post('seed')
+  @Roles('admin')
   @ApiOperation({ summary: '[Admin] Poblar tienda con datos de ejemplo' })
   async seedShop() {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenException('Seed no disponible en producción');
+    }
     return this.shopSeedService.seed();
   }
 
@@ -106,6 +113,45 @@ export class AdminController {
     let migrated = 0;
     let errors = 0;
 
+    const { instagramGetUrl } = await import('instagram-url-direct');
+
+    const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+    const CONCURRENCY = 3;
+
+    const downloadOne = async (rawUrl: string): Promise<string | null> => {
+      try {
+        const resp = await fetch(rawUrl, {
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            Accept: 'image/webp,image/avif,image/*,*/*;q=0.8',
+            Referer: 'https://www.instagram.com/',
+          },
+        });
+        if (!resp.ok) throw new Error(`CDN responded with ${resp.status}`);
+        const len = Number(resp.headers.get('content-length') || 0);
+        if (len > MAX_IMAGE_BYTES) throw new Error('Imagen demasiado grande');
+        const buffer = Buffer.from(await resp.arrayBuffer());
+        if (buffer.byteLength > MAX_IMAGE_BYTES) throw new Error('Imagen demasiado grande');
+        const contentType = resp.headers.get('content-type') || '';
+        if (!contentType.startsWith('image/')) throw new Error('Tipo no imagen');
+        const ext = contentType.split('/').pop()?.split(';')[0] || 'jpg';
+        const media = await this.mediaService.saveImage(`instagram.${ext}`, buffer, contentType);
+        return `${this.proxyBase}?id=${media.id}`;
+      } catch {
+        return null;
+      }
+    };
+
+    // Concurrencia limitada: Promise.all sin tope agota sockets/memoria.
+    const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+      const out: R[] = [];
+      for (let i = 0; i < items.length; i += limit) {
+        out.push(...await Promise.all(items.slice(i, i + limit).map(fn)));
+      }
+      return out;
+    };
+
     for (const news of newsList) {
       if (!news.sourceUrl) {
         errors++;
@@ -113,7 +159,6 @@ export class AdminController {
       }
 
       try {
-        const { instagramGetUrl } = await import('instagram-url-direct');
         const result = await instagramGetUrl(news.sourceUrl, { retries: 2, delay: 1000 });
 
         if (!result?.url_list?.length) {
@@ -121,42 +166,22 @@ export class AdminController {
           continue;
         }
 
-        const downloadOne = async (rawUrl: string): Promise<string | null> => {
-          try {
-            const resp = await fetch(rawUrl, {
-              headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                Accept: 'image/webp,image/avif,image/*,*/*;q=0.8',
-                Referer: 'https://www.instagram.com/',
-              },
-            });
-            if (!resp.ok) throw new Error(`CDN responded with ${resp.status}`);
-            const buffer = Buffer.from(await resp.arrayBuffer());
-            const contentType = resp.headers.get('content-type') || 'image/jpeg';
-            const ext = contentType.split('/').pop() || 'jpg';
-            const media = await this.mediaService.saveImage(`instagram.${ext}`, buffer, contentType);
-            return `${this.baseUrl}/api/v1/media/proxy?id=${media.id}`;
-          } catch {
-            return null;
-          }
-        };
-
         const mediaDetails = result.media_details || [];
         let media: { url: string; type: string; thumbnail?: string }[];
 
         if (mediaDetails.length > 0) {
-          const results = await Promise.all(mediaDetails.map(async (m: any) => {
+          const results = await mapLimit(mediaDetails, CONCURRENCY, async (m: any) => {
             const url = await downloadOne(m.url);
             if (!url) return null;
             const thumbnail = m.thumbnail ? await downloadOne(m.thumbnail) : undefined;
             return { url, type: m.type || 'image', ...(thumbnail ? { thumbnail } : {}) };
-          }));
+          });
           media = results.filter(Boolean) as any;
         } else {
-          const results = await Promise.all(result.url_list.map(async (u: string) => {
+          const results = await mapLimit(result.url_list, CONCURRENCY, async (u: string) => {
             const url = await downloadOne(u);
             return url ? { url, type: 'image' } : null;
-          }));
+          });
           media = results.filter(Boolean) as any;
         }
 

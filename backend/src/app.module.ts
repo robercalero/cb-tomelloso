@@ -36,8 +36,8 @@ import { DatabaseSeedModule } from './database-seed/database-seed.module';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => [{
-        ttl: config.get<number>('THROTTLE_TTL', 60000),
-        limit: config.get<number>('THROTTLE_LIMIT', 60),
+        ttl: Number(config.get('THROTTLE_TTL', 60000)),
+        limit: Number(config.get('THROTTLE_LIMIT', 60)),
       }],
     }),
     DatabaseModule,

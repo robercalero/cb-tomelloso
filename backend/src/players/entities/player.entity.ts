@@ -1,9 +1,10 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Unique } from 'typeorm';
 import { Team } from '../../teams/entities/team.entity';
 
 export type PlayerPosition = 'Base' | 'Escolta' | 'Alero' | 'Ala-Pívot' | 'Pívot';
 
 @Entity('players')
+@Unique('uq_player_dorsal_team', ['teamId', 'dorsal'])
 export class Player {
   @PrimaryGeneratedColumn()
   id: number;

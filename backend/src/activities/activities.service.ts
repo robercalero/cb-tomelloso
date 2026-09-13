@@ -25,6 +25,12 @@ export class ActivitiesService {
     return activity;
   }
 
+  async findOnePublic(id: number): Promise<Activity> {
+    const activity = await this.findOne(id);
+    if (!activity.isPublished) throw new NotFoundException(`Actividad con id ${id} no encontrada`);
+    return activity;
+  }
+
   async create(dto: CreateActivityDto): Promise<Activity> {
     const activity = this.activityRepo.create(dto);
     return this.activityRepo.save(activity);
@@ -38,6 +44,6 @@ export class ActivitiesService {
 
   async remove(id: number): Promise<void> {
     await this.findOne(id);
-    await this.activityRepo.delete(id);
+    await this.activityRepo.update(id, { isPublished: false });
   }
 }

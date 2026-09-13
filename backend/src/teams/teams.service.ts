@@ -29,6 +29,12 @@ export class TeamsService {
     return team;
   }
 
+  async findOnePublic(id: number): Promise<Team> {
+    const team = await this.findOne(id);
+    if (!team.isActive) throw new NotFoundException(`Equipo con id ${id} no encontrado`);
+    return team;
+  }
+
   async create(dto: CreateTeamDto): Promise<Team> {
     const team = this.teamRepo.create(dto);
     return this.teamRepo.save(team);

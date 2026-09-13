@@ -1,7 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 
-export type MemberType = 'adulto' | 'juvenil' | 'familia' | 'honorario';
+export type MemberType = 'adulto' | 'juvenil' | 'familia' | 'honorario' | 'infantil' | 'protector';
 
 @Entity('members')
 export class Member {
@@ -20,7 +20,7 @@ export class Member {
   @Column({ type: 'varchar', length: 20, nullable: true })
   phone: string | null;
 
-  @Column({ name: 'member_type', type: 'enum', enum: ['adulto', 'juvenil', 'familia', 'honorario'], default: 'adulto' })
+  @Column({ name: 'member_type', type: 'enum', enum: ['adulto', 'juvenil', 'familia', 'honorario', 'infantil', 'protector'], default: 'adulto' })
   memberType: MemberType;
 
   @Column({ name: 'member_number', type: 'varchar', length: 20, unique: true, nullable: true })

@@ -1,5 +1,12 @@
 import mysql from 'mysql2/promise';
 
+// GUARDA: este script BORRA la BD local y la sobrescribe con Aiven.
+// Requiere confirmación explícita: ALLOW_AIVEN=true node scripts/sync-local.mjs <REMOTE_PASSWORD>
+if (process.env.ALLOW_AIVEN !== 'true') {
+  console.error('BLOQUEADO: exporta ALLOW_AIVEN=true para confirmar que quieres tocar Aiven + borrar la BD local.');
+  process.exit(1);
+}
+
 const REMOTE = {
   host: 'mysql-9465549-robercalero2004-69ea.i.aivencloud.com', port: 16883,
   user: 'avnadmin', password: process.argv[2],

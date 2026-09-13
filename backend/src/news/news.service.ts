@@ -40,13 +40,17 @@ export class NewsService {
   }
 
   async findBySlug(slug: string): Promise<News> {
-    const news = await this.newsRepo.findOne({ where: { slug }, relations: { author: true } });
+    // Ruta pública: nunca exponer borradores.
+    const news = await this.newsRepo.findOne({ where: { slug, isPublished: true }, relations: { author: true } });
     if (!news) throw new NotFoundException(`Noticia con slug "${slug}" no encontrada`);
     return news;
   }
 
   async registerView(slug: string): Promise<void> {
-    await this.newsRepo.increment({ slug }, 'views', 1);
+    const result = await this.newsRepo.increment({ slug }, 'views', 1);
+    if (result.affected === 0) {
+      throw new NotFoundException(`Noticia con slug "${slug}" no encontrada`);
+    }
   }
 
   async findOne(id: number): Promise<News> {
@@ -58,7 +62,7 @@ export class NewsService {
   async create(dto: CreateNewsDto): Promise<News> {
     const news = this.newsRepo.create({
       ...dto,
-      publishedAt: dto.isPublished ? new Date() : null,
+      publishedAt: dto.isPublished ? (dto.publishedAt ? new Date(dto.publishedAt) : new Date()) : null,
     });
     return this.newsRepo.save(news);
   }
@@ -75,6 +79,6 @@ export class NewsService {
 
   async remove(id: number): Promise<void> {
     await this.findOne(id);
-    await this.newsRepo.delete(id);
+    await this.newsRepo.update(id, { isPublished: false });
   }
 }

@@ -1,12 +1,12 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
-import { Repository, In, DataSource, LessThan } from 'typeorm';
+import { Repository, DataSource, LessThan } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { Order, OrderStatus } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { Product } from '../products/entities/product.entity';
 import { CartItem } from '../cart/entities/cart-item.entity';
-import { CreateOrderDto, OrderItemDto } from './dto/create-order.dto';
+import { CreateOrderDto } from './dto/create-order.dto';
 import { MailService } from '../../mail/mail.service';
 
 @Injectable()
@@ -16,12 +16,6 @@ export class OrdersService {
   constructor(
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
-    @InjectRepository(OrderItem)
-    private readonly orderItemRepo: Repository<OrderItem>,
-    @InjectRepository(Product)
-    private readonly productRepo: Repository<Product>,
-    @InjectRepository(CartItem)
-    private readonly cartRepo: Repository<CartItem>,
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly mailService: MailService,
@@ -29,6 +23,20 @@ export class OrdersService {
   ) {}
 
   async create(dto: CreateOrderDto): Promise<Order> {
+    // El número se genera por conteo: ante checkout concurrente dos
+    // transacciones pueden colisionar en el UNIQUE → se reintenta.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.createOnce(dto);
+      } catch (e: any) {
+        const isDup = e?.errno === 1062 || e?.code === 'ER_DUP_ENTRY';
+        if (!isDup || attempt >= 3) throw e;
+        this.logger.warn(`Colisión de número de pedido, reintento ${attempt}/3`);
+      }
+    }
+  }
+
+  private async createOnce(dto: CreateOrderDto): Promise<Order> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -57,8 +65,15 @@ export class OrdersService {
         }
 
         const unitPrice = Number(product.price);
-        const subtotal = unitPrice * item.quantity;
-        totalAmount += subtotal;
+        const subtotal = Math.round(unitPrice * item.quantity * 100) / 100;
+        totalAmount = Math.round((totalAmount + subtotal) * 100) / 100;
+
+        if (item.size && product.sizes?.length && !product.sizes.includes(item.size)) {
+          throw new BadRequestException(`Talla "${item.size}" no válida para "${product.name}"`);
+        }
+        if (item.color && product.colors?.length && !product.colors.some(c => c.name === item.color)) {
+          throw new BadRequestException(`Color "${item.color}" no válido para "${product.name}"`);
+        }
 
         orderItems.push({
           productId: product.id,
@@ -107,13 +122,21 @@ export class OrdersService {
     }
   }
 
-  async confirmPayment(orderId: number, stripeSessionId?: string, stripePaymentIntent?: string): Promise<void> {
+  async confirmPayment(orderId: number, stripeSessionId?: string, stripePaymentIntent?: string, expectedAmountCents?: number): Promise<void> {
     const order = await this.orderRepo.findOne({
       where: { id: orderId },
       relations: { items: true },
     });
     if (!order) throw new NotFoundException(`Pedido #${orderId} no encontrado`);
     if (order.status !== 'pending') return;
+    if (expectedAmountCents != null && Math.abs(Math.round(Number(order.totalAmount) * 100) - expectedAmountCents) > 1) {
+      // Dinero capturado con importe distinto: no confirmar en silencio.
+      // Se cancela para revisión manual (no hay reembolso automático).
+      this.logger.error(`Pedido #${order.orderNumber}: importe Stripe (${expectedAmountCents}) != pedido (${order.totalAmount}) — cancelado para revisión`);
+      order.status = 'cancelled';
+      await this.orderRepo.save(order);
+      return;
+    }
 
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -131,9 +154,11 @@ export class OrdersService {
           order.status = 'cancelled';
           await queryRunner.manager.save(order);
           await queryRunner.commitTransaction();
-          throw new BadRequestException(
-            `Stock insuficiente para "${item.productName}"`
-          );
+          // OJO: return (no throw): la tx ya está commiteada; lanzar aquí
+          // provocaría un rollback sobre una transacción cerrada que
+          // enmascararía el error original.
+          this.logger.warn(`Pedido #${order.orderNumber} cancelado — stock insuficiente para "${item.productName}"`);
+          return;
         }
         product.stock -= item.quantity;
         await queryRunner.manager.save(product);
@@ -159,10 +184,11 @@ export class OrdersService {
       await queryRunner.release();
     }
 
+    // Mails en segundo plano: sin SMTP local tardarían ~15-30s en reintentos.
     const emailData = this.toEmailData(order);
-    await this.mailService.sendOrderConfirmation(emailData).catch(() => {});
+    this.mailService.sendOrderConfirmation(emailData).catch(() => {});
     const adminEmail = this.config.get<string>('ADMIN_EMAIL', 'admin@cbtomelloso.es');
-    await this.mailService.notifyAdminNewOrder(emailData, adminEmail).catch(() => {});
+    this.mailService.notifyAdminNewOrder(emailData, adminEmail).catch(() => {});
   }
 
   async findByOrderNumber(orderNumber: string): Promise<Order> {
@@ -180,17 +206,20 @@ export class OrdersService {
   }
 
   async findAll(cursor?: string, limit = 20): Promise<{ orders: Order[]; nextCursor: string | null }> {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 20));
     const where: any = {};
     if (cursor) {
-      where.createdAt = LessThan(new Date(cursor));
+      const date = new Date(cursor);
+      if (isNaN(date.getTime())) throw new BadRequestException('Cursor no válido');
+      where.createdAt = LessThan(date);
     }
     const orders = await this.orderRepo.find({
       where,
       relations: { items: true },
       order: { createdAt: 'DESC' },
-      take: limit + 1,
+      take: safeLimit + 1,
     });
-    const hasMore = orders.length > limit;
+    const hasMore = orders.length > safeLimit;
     if (hasMore) orders.pop();
     const nextCursor = hasMore ? orders[orders.length - 1].createdAt.toISOString() : null;
     return { orders, nextCursor };
@@ -198,19 +227,25 @@ export class OrdersService {
 
   private readonly validTransitions: Record<OrderStatus, OrderStatus[]> = {
     pending: ['paid', 'cancelled'],
-    paid: ['pending', 'processing', 'refunded'],
-    processing: ['paid', 'shipped'],
-    shipped: ['processing', 'delivered'],
-    delivered: ['shipped'],
-    cancelled: ['pending'],
-    refunded: ['paid'],
+    paid: ['processing', 'refunded'],
+    processing: ['shipped', 'cancelled'],
+    shipped: ['delivered'],
+    delivered: [],
+    cancelled: [],
+    refunded: [],
   };
 
   async updateStatus(id: number, status: OrderStatus, trackingNumber?: string): Promise<Order> {
     const order = await this.orderRepo.findOne({ where: { id }, relations: { items: true } });
     if (!order) throw new NotFoundException(`Pedido #${id} no encontrado`);
     const prevStatus = order.status;
-    if (status === prevStatus) return order;
+    if (status === prevStatus) {
+      if (trackingNumber && trackingNumber !== order.trackingNumber) {
+        order.trackingNumber = trackingNumber;
+        return this.orderRepo.save(order);
+      }
+      return order;
+    }
     const allowed = this.validTransitions[prevStatus];
     if (!allowed.includes(status)) {
       throw new BadRequestException(
@@ -242,20 +277,13 @@ export class OrdersService {
     if (!order) throw new NotFoundException(`Pedido #${id} no encontrado`);
     if (data.stripeSessionId) order.stripeSessionId = data.stripeSessionId;
     if (data.stripePaymentIntent) order.stripePaymentIntent = data.stripePaymentIntent;
-    if (data.status) {
-      order.status = data.status;
-      if (data.status === 'paid') order.paidAt = new Date();
+    if (data.status && data.status !== order.status) {
+      // Los cambios de estado pasan por la máquina de updateStatus
+      // (valida transiciones y dispara los mails correspondientes).
+      await this.orderRepo.save(order);
+      return this.updateStatus(id, data.status);
     }
-    const saved = await this.orderRepo.save(order);
-
-    if (data.status === 'paid') {
-      const emailData = this.toEmailData(saved);
-      this.mailService.sendOrderConfirmation(emailData).catch(() => {});
-      const adminEmail = this.config.get<string>('ADMIN_EMAIL', 'admin@cbtomelloso.es');
-      this.mailService.notifyAdminNewOrder(emailData, adminEmail).catch(() => {});
-    }
-
-    return saved;
+    return this.orderRepo.save(order);
   }
 
   private toEmailData(order: Order) {

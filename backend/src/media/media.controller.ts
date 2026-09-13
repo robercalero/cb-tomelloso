@@ -3,8 +3,29 @@ import { ApiTags, ApiQuery, ApiOperation } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { MediaService } from './media.service';
 import sharp from 'sharp';
+import dns from 'dns';
+import net from 'net';
 
 const PLACEHOLDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#e0e0e0"/><text x="400" y="280" text-anchor="middle" fill="#999" font-family="sans-serif" font-size="24">Imagen no disponible</text><text x="400" y="320" text-anchor="middle" fill="#bbb" font-family="sans-serif" font-size="16">La imagen ha expirado o no pudo cargarse</text></svg>`;
+
+function isPrivateIp(ip: string): boolean {
+  if (net.isIP(ip) === 6) {
+    return ip === '::1' || ip === '::' || ip.startsWith('fe80::') || ip.startsWith('fc') || ip.startsWith('fd');
+  }
+  const parts = ip.split('.');
+  if (parts.length !== 4) return true;
+  const a = parseInt(parts[0], 10);
+  const b = parseInt(parts[1], 10);
+  if (a === 127) return true;
+  if (a === 0) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 0 && b === 0) return true;
+  return false;
+}
 
 @ApiTags('media')
 @Controller('media')
@@ -38,24 +59,29 @@ export class MediaController {
             'Content-Type': 'image/webp',
             'Cache-Control': 'public, max-age=31536000, immutable',
             'Access-Control-Allow-Origin': '*',
+            'X-Content-Type-Options': 'nosniff',
           });
           res.end(webp);
         } else {
+          const allowedServe = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/svg+xml'];
           res.set({
-            'Content-Type': media.mimeType,
+            'Content-Type': allowedServe.includes(media.mimeType) ? media.mimeType : 'application/octet-stream',
             'Cache-Control': 'public, max-age=31536000, immutable',
             'Access-Control-Allow-Origin': '*',
+            'X-Content-Type-Options': 'nosniff',
           });
           res.end(media.data);
         }
-      } catch {
-        this.servePlaceholder(res);
+      } catch (err: any) {
+        // findById inexistente → 404; error de procesado → 502.
+        const notFound = err?.status === 404 || /not found/i.test(err?.message || '');
+        this.servePlaceholder(res, notFound ? 404 : 502);
       }
       return;
     }
 
     if (!url) {
-      this.servePlaceholder(res);
+      this.servePlaceholder(res, 400);
       return;
     }
 
@@ -63,22 +89,42 @@ export class MediaController {
       const decoded = decodeURIComponent(url);
       const parsedUrl = new URL(decoded);
       if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-        this.servePlaceholder(res);
+        this.servePlaceholder(res, 400);
         return;
       }
-      const blockedPatterns = [
-        '127.0.0.1', 'localhost', '0.0.0.0', '[::1]', '[::]',
-        '10.', '172.16.', '172.17.', '172.18.', '172.19.',
-        '172.20.', '172.21.', '172.22.', '172.23.', '172.24.',
-        '172.25.', '172.26.', '172.27.', '172.28.', '172.29.',
-        '172.30.', '172.31.', '192.168.', '169.254.',
-      ];
+
       const host = parsedUrl.hostname;
-      const isBlocked = blockedPatterns.some(p => host === p || host.startsWith(p));
-      if (isBlocked) {
+
+      // ── 1. Hostname allowlist (defense in depth: only allow known image CDNs) ──
+      // Uses suffix matching to cover all Instagram/Facebook CDN subdomains
+      const allowedSuffixes = (process.env.MEDIA_PROXY_ALLOWED_DOMAINS || '.fna.fbcdn.net,.fbcdn.net,placehold.co').split(',').map(d => d.trim().toLowerCase());
+      const hostAllowed = allowedSuffixes.some(suffix => {
+        const s = suffix.startsWith('.') ? suffix : `.${suffix}`;
+        return host === suffix || host === s.slice(1) || host.endsWith(s);
+      });
+      if (!hostAllowed) {
+        this.logger.warn(`Blocked proxy: hostname "${host}" not in allowlist`);
+        this.servePlaceholder(res, 403);
+        return;
+      }
+
+      // ── 2. DNS rebinding protection: resolve and verify IPs ──
+      let resolvedIps: string[] = [];
+      try {
+        const lookupResult = await dns.promises.lookup(host, { all: true });
+        resolvedIps = lookupResult.map(r => r.address);
+      } catch (dnsErr) {
+        this.logger.warn(`DNS resolution failed for ${host}: ${(dnsErr as Error).message}`);
         this.servePlaceholder(res);
         return;
       }
+      const blockedIp = resolvedIps.find(ip => !net.isIP(ip) || isPrivateIp(ip));
+      if (blockedIp) {
+        this.logger.warn(`Blocked proxy: resolved IP ${blockedIp} for host "${host}" is private/reserved`);
+        this.servePlaceholder(res, 403);
+        return;
+      }
+
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 8000);
       const cdnResponse = await fetch(decoded, {
@@ -97,10 +143,28 @@ export class MediaController {
         return;
       }
 
-      const contentType = cdnResponse.headers.get('content-type') || 'image/jpeg';
-      const buffer = Buffer.from(await cdnResponse.arrayBuffer());
+      const contentType = cdnResponse.headers.get('content-type') || '';
+      const declaredLength = parseInt(cdnResponse.headers.get('content-length') || '0', 10);
+      if (declaredLength > 10 * 1024 * 1024) {
+        this.logger.warn(`Blocked proxy: declared size ${declaredLength} exceeds cap for ${url}`);
+        this.servePlaceholder(res);
+        return;
+      }
+      const buffer = await this.readCapped(cdnResponse, 10 * 1024 * 1024);
+      if (!buffer) {
+        this.logger.warn(`Blocked proxy: body exceeds cap for ${url}`);
+        this.servePlaceholder(res);
+        return;
+      }
 
-      if (width && contentType.startsWith('image/')) {
+      // ── 3. Content-type validation: MUST be an image ──
+      if (!contentType.startsWith('image/')) {
+        this.logger.warn(`Blocked proxy: content-type "${contentType}" is not an image for ${url}`);
+        this.servePlaceholder(res);
+        return;
+      }
+
+      if (width) {
         const webp = await sharp(buffer)
           .resize(width, undefined, { withoutEnlargement: true, fit: 'inside' })
           .webp({ quality: 80 })
@@ -131,7 +195,29 @@ export class MediaController {
     }
   }
 
-  private servePlaceholder(res: Response) {
+  private async readCapped(resp: globalThis.Response, maxBytes: number): Promise<Buffer | null> {
+    const reader = resp.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch { /* noop */ }
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return Buffer.concat(chunks.map(c => Buffer.from(c)));
+  }
+
+  private servePlaceholder(res: Response, status = 502) {
     const buf = Buffer.from(PLACEHOLDER_SVG);
     res.set({
       'Content-Type': 'image/svg+xml',
@@ -139,6 +225,6 @@ export class MediaController {
       'Access-Control-Allow-Origin': '*',
       'Content-Length': buf.length,
     });
-    res.status(502).end(buf);
+    res.status(status).end(buf);
   }
 }

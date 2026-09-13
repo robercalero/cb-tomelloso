@@ -17,7 +17,7 @@ export class Order {
   @Column({ name: 'session_id', type: 'varchar', length: 100, nullable: true })
   sessionId: string | null;
 
-  @Column({ type: 'varchar', length: 20, default: 'pending' })
+  @Column({ type: 'enum', enum: ['pending', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'], default: 'pending' })
   status: OrderStatus;
 
   @Column({ name: 'total_amount', type: 'decimal', precision: 10, scale: 2, transformer: { to: (v: number) => v, from: (v: string) => parseFloat(v) } })
@@ -47,7 +47,7 @@ export class Order {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
-  @Column({ name: 'stripe_session_id', type: 'varchar', length: 200, nullable: true })
+  @Column({ name: 'stripe_session_id', type: 'varchar', length: 200, nullable: true, unique: true })
   stripeSessionId: string | null;
 
   @Column({ name: 'stripe_payment_intent', type: 'varchar', length: 200, nullable: true })
@@ -62,7 +62,7 @@ export class Order {
   @Column({ name: 'tracking_number', type: 'varchar', length: 100, nullable: true })
   trackingNumber: string | null;
 
-  @OneToMany(() => OrderItem, item => item.order, { cascade: true, eager: true })
+  @OneToMany(() => OrderItem, item => item.order, { cascade: true })
   items: OrderItem[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp' })

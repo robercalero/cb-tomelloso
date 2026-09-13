@@ -23,7 +23,7 @@ export class GalleryController {
   @Get(':id')
   @ApiOperation({ summary: 'Obtener elemento de galería por ID' })
   findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.galleryService.findOne(id);
+    return this.galleryService.findOnePublic(id);
   }
 
   @Post()

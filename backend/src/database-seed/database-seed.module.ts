@@ -8,10 +8,12 @@ import { Match } from '../matches/entities/match.entity';
 import { Sponsor } from '../sponsors/entities/sponsor.entity';
 import { Gallery } from '../gallery/entities/gallery.entity';
 import { Activity } from '../activities/entities/activity.entity';
+import { Member } from '../members/entities/member.entity';
+import { ContactMessage } from '../contact/entities/contact-message.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([News, Team, Player, Match, Sponsor, Gallery, Activity]),
+    TypeOrmModule.forFeature([News, Team, Player, Match, Sponsor, Gallery, Activity, Member, ContactMessage]),
   ],
   providers: [DatabaseSeedService],
 })

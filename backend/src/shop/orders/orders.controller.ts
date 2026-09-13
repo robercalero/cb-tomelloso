@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Param, Body, Query, ParseIntPipe, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, Query, ParseIntPipe, UseGuards, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { OrdersService } from './orders.service';
@@ -15,6 +15,7 @@ export class OrdersController {
   constructor(private readonly service: OrdersService) {}
 
   @Post()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   create(@Body() dto: CreateOrderDto): Promise<Order> {
     return this.service.create(dto);
   }
@@ -28,8 +29,12 @@ export class OrdersController {
   }
 
   @Get('by-stripe-session/:stripeSessionId')
-  findByStripeSession(@Param('stripeSessionId') stripeSessionId: string): Promise<Order | null> {
-    return this.service.findByStripeSessionId(stripeSessionId);
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async findByStripeSession(@Param('stripeSessionId') stripeSessionId: string) {
+    const order = await this.service.findByStripeSessionId(stripeSessionId);
+    if (!order) return null;
+    const { shippingPhone, notes, userId, stripeSessionId: _sid, stripePaymentIntent: _spi, ...publicOrder } = order;
+    return publicOrder;
   }
 
   @Get('admin/:orderNumber')
@@ -42,9 +47,18 @@ export class OrdersController {
 
   @Get(':orderNumber')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  async findByOrderNumber(@Param('orderNumber') orderNumber: string) {
+  async findByOrderNumber(
+    @Param('orderNumber') orderNumber: string,
+    @Query('email') email?: string,
+  ) {
     const order = await this.service.findByOrderNumber(orderNumber);
-    const { shippingPhone, notes, userId, ...publicOrder } = order;
+    if (!order) return null;
+    // El número es secuencial y enumerable: se exige el email del comprador.
+    // Mismo error que "no existe" para no revelar qué números son válidos.
+    if (!email || order.shippingEmail.toLowerCase() !== email.toLowerCase()) {
+      throw new NotFoundException(`Pedido ${orderNumber} no encontrado`);
+    }
+    const { shippingPhone, notes, userId, stripeSessionId: _sid, stripePaymentIntent: _spi, ...publicOrder } = order;
     return publicOrder;
   }
 

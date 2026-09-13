@@ -50,6 +50,9 @@ export class Match {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  @Column({ name: 'is_active', default: true })
+  isActive: boolean;
+
   @ManyToOne(() => Team, (team) => team.matches, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'team_id' })
   team: Team;

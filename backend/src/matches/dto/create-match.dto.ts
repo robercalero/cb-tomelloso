@@ -1,9 +1,11 @@
 import { IsString, IsNumber, IsEnum, IsOptional, IsBoolean, Length, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { MatchStatus } from '../entities/match.entity';
 
 export class CreateMatchDto {
   @ApiProperty({ example: 1 })
+  @Type(() => Number)
   @IsNumber()
   teamId: number;
 
@@ -53,11 +55,13 @@ export class CreateMatchDto {
 
   @ApiPropertyOptional({ example: 68 })
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   scoreHome?: number;
 
   @ApiPropertyOptional({ example: 72 })
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   scoreAway?: number;
 

@@ -35,7 +35,7 @@ export class MatchesController {
   @Get(':id')
   @ApiOperation({ summary: 'Obtener partido por ID' })
   findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.matchesService.findOne(id);
+    return this.matchesService.findOnePublic(id);
   }
 
   @Post()
