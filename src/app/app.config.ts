@@ -37,7 +37,14 @@ function initAuth(authService: AuthService, http: HttpClient, platformId: Object
 
 class ViewTransitionErrorHandler implements ErrorHandler {
   handleError(error: unknown): void {
-    if (error instanceof DOMException && error.name === 'InvalidStateError') {
+    // Solo se degrada el aborto benigno de la transición (p. ej. clic
+    // solapado o pestaña oculta): todo lo demás sigue siendo error real.
+    if (
+      error instanceof DOMException &&
+      error.name === 'InvalidStateError' &&
+      error.message.includes('Transition was aborted')
+    ) {
+      console.debug('[view-transition] transición abortada (benigno)');
       return;
     }
     console.error(error);
@@ -47,7 +54,7 @@ class ViewTransitionErrorHandler implements ErrorHandler {
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZonelessChangeDetection(),
-    provideRouter(routes, withViewTransitions(), withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' })),
+    provideRouter(routes, withViewTransitions({ skipInitialTransition: true }), withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' })),
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
     provideClientHydration(withEventReplay()),
     provideAnimations(),

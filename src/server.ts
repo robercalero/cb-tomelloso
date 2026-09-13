@@ -26,10 +26,11 @@ app.use(helmet({
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'", "'unsafe-inline'"],
       styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
-      imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http://localhost:*', 'http://127.0.0.1:*'],
       connectSrc: ["'self'", 'http://localhost:*', 'http://127.0.0.1:*', 'https://cb-tomelloso-api.onrender.com'],
       fontSrc: ["'self'", 'https:', 'data:'],
-      frameSrc: ["'self'", 'https://www.youtube-nocookie.com', 'https://player.vimeo.com'],
+      frameSrc: ["'self'", 'https://www.youtube-nocookie.com', 'https://player.vimeo.com', 'https://www.google.com'],
+      workerSrc: ["'self'", 'blob:'],
     },
   },
 }));

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CurrencyPipe } from '@angular/common';
 import { CartStore } from '../../../core/services/cart.store';
@@ -12,7 +12,7 @@ import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
   template: `
     <div class="cart-overlay"
          [class.cart-overlay--visible]="cartStore.isOpen()"
-         (click)="cartStore.closeCart()"
+         (click)="close()"
          aria-hidden="true"></div>
 
     <aside class="cart-sidebar"
@@ -27,7 +27,7 @@ import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
           Carrito ({{ cartStore.itemCount() }})
         </h2>
         <button type="button" class="cart-sidebar__close"
-                (click)="cartStore.closeCart()"
+                (click)="close()"
                 aria-label="Cerrar carrito">&times;</button>
       </div>
 
@@ -35,7 +35,7 @@ import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
         @if (cartStore.isEmpty()) {
           <div class="cart-empty">
             <p>Tu carrito está vacío</p>
-            <a routerLink="/tienda" (click)="cartStore.closeCart()"
+            <a routerLink="/tienda" (click)="close()"
                class="cart-empty__link">Ver productos</a>
           </div>
         } @else {
@@ -83,7 +83,7 @@ import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
             <strong>{{ cartStore.formattedTotal() }}</strong>
           </div>
           <a routerLink="/tienda/checkout"
-             (click)="cartStore.closeCart()"
+             (click)="close()"
              class="btn-checkout">
             Finalizar compra
           </a>
@@ -202,6 +202,15 @@ import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
 })
 export class CartSidebarComponent {
   cartStore = inject(CartStore);
+  private host = inject(ElementRef);
 
   protected readonly placeholder = PRODUCT_PLACEHOLDER;
+
+  close(): void {
+    // Chrome bloquea aria-hidden con foco dentro: sacar el foco del
+    // sidebar antes de ocultarlo. Solo corre en navegador (click).
+    const active = document.activeElement as HTMLElement | null;
+    if (active && this.host.nativeElement.contains(active)) active.blur();
+    this.cartStore.closeCart();
+  }
 }

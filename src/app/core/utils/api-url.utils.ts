@@ -10,7 +10,11 @@ export function resolveApiUrl(url: string | null | undefined): string {
   if (!clean) return '';
   if (clean.startsWith('/')) {
     const origin = environment.apiUrl.replace(/\/api\/v1\/?$/, '');
-    return `${origin}${clean}`;
+    // Solo lo que vive en el backend se absolutiza a su origen.
+    if (clean.startsWith('/api/') || clean.startsWith('/media/proxy')) return `${origin}${clean}`;
+    // El resto (p. ej. /images/*) lo sirve el frontend: se deja relativo
+    // para que el navegador lo resuelva contra el origen de la página.
+    return clean;
   }
   return clean;
 }
