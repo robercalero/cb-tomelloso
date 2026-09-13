@@ -20,7 +20,7 @@ import { News, NewsListResponse } from '../../../models/news.model';
       </div>
 
       <div class="page__filters">
-        <select [value]="selectedCategory()" (change)="selectedCategory.set($any($event.target).value)">
+        <select [value]="selectedCategory()" (change)="onCategoryChange($event)">
           <option value="">Todas las categorías</option>
           @for (cat of categories(); track cat) {
             <option [value]="cat">{{ cat }}</option>
@@ -130,6 +130,11 @@ export class AdminNewsComponent {
   constructor() {
     this.titleService.setTitle('Noticias — Panel Admin');
     this.loadNews();
+  }
+
+  onCategoryChange(event: Event): void {
+    const el = event.target as HTMLSelectElement | null;
+    this.selectedCategory.set(el?.value ?? '');
   }
 
   private loadNews(): void {

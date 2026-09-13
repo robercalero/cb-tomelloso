@@ -154,13 +154,14 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
     if (this.pauseOnHover()) this.resume();
   }
 
-  onTouchStart(event: TouchEvent): void {
-    this.touchStartX = event.changedTouches[0].clientX;
+  onTouchStart(event: Event): void {
+    const e = event as TouchEvent;
+    this.touchStartX = e.changedTouches[0].clientX;
     this.pause();
   }
 
-  onTouchEnd(event: TouchEvent): void {
-    this.touchEndX = event.changedTouches[0].clientX;
+  onTouchEnd(event: Event): void {
+    this.touchEndX = (event as TouchEvent).changedTouches[0].clientX;
     const diff = this.touchStartX - this.touchEndX;
     if (Math.abs(diff) > 50) {
       diff > 0 ? this.next() : this.prev();
