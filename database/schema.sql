@@ -22,7 +22,7 @@ USE cbtomelloso;
 CREATE TABLE IF NOT EXISTS `users` (
   `id`              INT UNSIGNED    NOT NULL AUTO_INCREMENT,
   `email`           VARCHAR(255)    NOT NULL UNIQUE,
-  `password_hash`   VARCHAR(255)    NOT NULL,
+  `passwordHash`     VARCHAR(255)    NOT NULL,
   `name`            VARCHAR(100)    NOT NULL,
   `role`            ENUM('admin','editor','socio','visitante') NOT NULL DEFAULT 'visitante',
   `avatar_url`      VARCHAR(500)    NULL,
@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS `teams` (
   `updated_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   INDEX `idx_teams_category` (`category`),
-  INDEX `idx_teams_season` (`season`)
+  INDEX `idx_teams_season` (`season`),
+  INDEX `idx_teams_active` (`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS `players` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_player_dorsal_team` (`team_id`, `dorsal`),
   INDEX `idx_players_team` (`team_id`),
+  INDEX `idx_players_active` (`is_active`)
   CONSTRAINT `fk_players_team` FOREIGN KEY (`team_id`)
     REFERENCES `teams`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -94,8 +96,8 @@ CREATE TABLE IF NOT EXISTS `players` (
 CREATE TABLE IF NOT EXISTS `matches` (
   `id`              INT UNSIGNED    NOT NULL AUTO_INCREMENT,
   `team_id`         INT UNSIGNED    NOT NULL,
-  `home_team`       VARCHAR(100)    NOT NULL,
-  `away_team`       VARCHAR(100)    NOT NULL,
+  `homeTeam`        VARCHAR(100)    NOT NULL,
+  `awayTeam`        VARCHAR(100)    NOT NULL,
   `home_team_logo`  VARCHAR(500)    NULL,
   `away_team_logo`  VARCHAR(500)    NULL,
   `match_date`      DATE            NOT NULL,
@@ -107,13 +109,15 @@ CREATE TABLE IF NOT EXISTS `matches` (
   `score_away`      TINYINT UNSIGNED NULL,
   `status`          ENUM('scheduled','live','finished','postponed','cancelled')
                     NOT NULL DEFAULT 'scheduled',
-  `notes`           TEXT            NULL,
-  `created_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+   `notes`           TEXT            NULL,
+   `is_active`       TINYINT(1)      NOT NULL DEFAULT 1,
+   `created_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   INDEX `idx_matches_team` (`team_id`),
   INDEX `idx_matches_date` (`match_date`),
   INDEX `idx_matches_status` (`status`),
+  INDEX `idx_matches_active` (`is_active`),
   CONSTRAINT `fk_matches_team` FOREIGN KEY (`team_id`)
     REFERENCES `teams`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -227,10 +231,12 @@ CREATE TABLE IF NOT EXISTS `contact_messages` (
   `message`         TEXT            NOT NULL,
   `ip_address`      VARCHAR(45)     NULL,
   `is_read`         TINYINT(1)      NOT NULL DEFAULT 0,
+  `is_active`       TINYINT(1)      NOT NULL DEFAULT 1,
   `replied_at`      TIMESTAMP       NULL,
   `created_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   INDEX `idx_contact_read` (`is_read`),
+  INDEX `idx_contact_active` (`is_active`),
   INDEX `idx_contact_subject` (`subject`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -243,7 +249,7 @@ CREATE TABLE IF NOT EXISTS `members` (
   `name`            VARCHAR(100)    NOT NULL,
   `email`           VARCHAR(255)    NOT NULL,
   `phone`           VARCHAR(20)     NULL,
-  `member_type`     ENUM('adulto','juvenil','familia','honorario')
+  `member_type`     ENUM('adulto','juvenil','familia','honorario','infantil','protector')
                     NOT NULL DEFAULT 'adulto',
   `member_number`   VARCHAR(20)     NULL UNIQUE,
   `joined_at`       DATE            NOT NULL,
@@ -318,6 +324,9 @@ CREATE TABLE IF NOT EXISTS `cart_items` (
   `added_at`        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  -- NOTA: este UNIQUE no colisiona con size/color NULL (NULL != NULL).
+  -- El servicio compensa con findOne+merge; ante doble POST simultáneo
+  -- exacto puede duplicar (ventana mínima, se unifica al pagar).
   UNIQUE KEY `uq_cart_item_session_product_variant` (`session_id`, `product_id`, `size`, `color`),
   INDEX `idx_cart_session` (`session_id`),
   INDEX `idx_cart_user` (`user_id`),
@@ -347,6 +356,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `notes`               TEXT            NULL,
   `stripe_session_id`   VARCHAR(200)    NULL,
   `stripe_payment_intent` VARCHAR(200)  NULL,
+  `tracking_number`     VARCHAR(100)    NULL,
   `paid_at`             TIMESTAMP       NULL,
   `shipped_at`          TIMESTAMP       NULL,
   `created_at`          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -354,7 +364,10 @@ CREATE TABLE IF NOT EXISTS `orders` (
   PRIMARY KEY (`id`),
   INDEX `idx_orders_user` (`user_id`),
   INDEX `idx_orders_status` (`status`),
-  INDEX `idx_orders_stripe_session` (`stripe_session_id`)
+  INDEX `idx_orders_stripe_session` (`stripe_session_id`),
+  UNIQUE KEY `uq_orders_stripe_session` (`stripe_session_id`),
+  INDEX `idx_orders_created` (`created_at`),
+  INDEX `idx_orders_paid` (`paid_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------
@@ -374,8 +387,11 @@ CREATE TABLE IF NOT EXISTS `order_items` (
   `image_url`       VARCHAR(500)    NULL,
   PRIMARY KEY (`id`),
   INDEX `idx_orders_items_order` (`order_id`),
+  INDEX `idx_orders_items_product` (`product_id`),
   CONSTRAINT `fk_order_items_order` FOREIGN KEY (`order_id`)
-    REFERENCES `orders`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+    REFERENCES `orders`(`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_order_items_product` FOREIGN KEY (`product_id`)
+    REFERENCES `products`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------
@@ -391,9 +407,25 @@ CREATE TABLE IF NOT EXISTS `product_reviews` (
   `created_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   INDEX `idx_reviews_product` (`product_id`),
+  INDEX `idx_reviews_user` (`user_id`),
   INDEX `idx_reviews_approved` (`is_approved`),
   CONSTRAINT `fk_reviews_product` FOREIGN KEY (`product_id`)
-    REFERENCES `products`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+    REFERENCES `products`(`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_reviews_user` FOREIGN KEY (`user_id`)
+    REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------
+-- 17. media (cache de imágenes descargadas de Instagram/CDN)
+-- -----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `media` (
+  `id`          INT UNSIGNED    NOT NULL AUTO_INCREMENT,
+  `filename`    VARCHAR(255)    NOT NULL,
+  `data`        MEDIUMBLOB      NOT NULL,
+  `mimeType`    VARCHAR(50)     NOT NULL,
+  `created_at`  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  INDEX `idx_media_filename` (`filename`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------
