@@ -28,7 +28,10 @@ export const authGuard: CanActivateFn = (route, state) => {
     // Token válido pero usuario aún no cargado (p. ej. backend frío):
     // intentar cargarlo una vez antes de expulsar.
     return authService.ensureUserLoaded().pipe(
-      map(user => checkRoles(user?.role)),
+      map(user => {
+        if (!user) return toLogin();
+        return checkRoles(user.role);
+      }),
     );
   }
 

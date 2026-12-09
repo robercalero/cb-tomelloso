@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Observable, Subject, tap, catchError, of, throwError, timeout, finalize } from 'rxjs';
+import { Observable, Subject, tap, catchError, of, throwError, timeout, finalize, shareReplay } from 'rxjs';
 import { getApiBaseUrl } from '../utils/api-url.utils';
 
 export interface AuthUser {
@@ -53,6 +53,9 @@ export class AuthService {
         tap(user => { this._currentUser.set(user); }),
         catchError(() => of(null)),
         finalize(() => { this._userRequest = null; }),
+        // Sin shareReplay cada suscriptor de este observable en frío lanzaría
+        // su propia petición: dos guards concurrentes = dos /me.
+        shareReplay({ bufferSize: 1, refCount: false }),
       );
     }
     return this._userRequest;

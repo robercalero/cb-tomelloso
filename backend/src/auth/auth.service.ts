@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 import { UsersService, compareRefreshToken } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -75,7 +76,10 @@ export class AuthService {
         secret: this.configService.get<string>('JWT_SECRET'),
         expiresIn: (this.configService.get<string>('JWT_EXPIRES_IN') || '15m') as any,
       }),
-      this.jwtService.signAsync(payload, {
+      // `jti` aleatorio: sin él, dos refresh dentro del mismo segundo (el
+      // `iat` de JWT solo tiene resolución de segundos) producían tokens
+      // idénticos y la rotación no invalidaba el anterior.
+      this.jwtService.signAsync({ ...payload, jti: randomUUID() }, {
         secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
         expiresIn: (this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') || '7d') as any,
       }),

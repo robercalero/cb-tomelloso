@@ -1,4 +1,4 @@
-import { HttpInterceptorFn, HttpRequest, HttpHandlerFn, HttpErrorResponse } from '@angular/common/http';
+import { HttpInterceptorFn, HttpRequest, HttpHandlerFn, HttpErrorResponse, HttpEvent } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { BehaviorSubject, Observable, catchError, filter, retry, switchMap, take, throwError, timer } from 'rxjs';
 import { AuthService } from '../services/auth.service';
@@ -20,7 +20,7 @@ const refreshState = createRefreshState();
 export const authInterceptor: HttpInterceptorFn = (
   req: HttpRequest<unknown>,
   next: HttpHandlerFn,
-): Observable<any> => {
+): Observable<HttpEvent<unknown>> => {
   const authService = inject(AuthService);
   const toast = inject(ToastService);
   const token = authService.getAccessToken();
