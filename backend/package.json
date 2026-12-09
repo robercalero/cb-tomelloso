@@ -23,7 +23,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
-    "@nestjs-modules/mailer": "^2.3.6",
+    "@nestjs-modules/mailer": "^4.0.0",
     "@nestjs/axios": "^4.0.1",
     "@nestjs/cache-manager": "^3.1.2",
     "@nestjs/common": "^11.0.1",
@@ -45,7 +45,7 @@
     "helmet": "^8.2.0",
     "instagram-url-direct": "^2.0.7",
     "mysql2": "^3.22.5",
-    "nodemailer": "^8.0.11",
+    "nodemailer": "^10.6.4",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
@@ -54,7 +54,7 @@
     "sharp": "^0.35.1",
     "stripe": "^22.2.0",
     "swagger-ui-express": "^5.0.1",
-    "typeorm": "^0.3.24"
+    "typeorm": "^1.1.4"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -84,6 +84,23 @@
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.20.0"
+  },
+  "overrides": {
+    "@nestjs-modules/mailer": {
+      "glob": "15.0.3"
+    },
+    "mjml": {
+      "glob": "15.0.3",
+      "minimatch": "11.0.12",
+      "editorconfig": "4.0.3"
+    },
+    "js-beautify": {
+      "glob": "15.0.3",
+      "editorconfig": "4.0.3"
+    },
+    "editorconfig": {
+      "minimatch": "11.0.12"
+    }
   },
   "jest": {
     "moduleFileExtensions": [

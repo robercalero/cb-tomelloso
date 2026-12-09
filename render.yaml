@@ -11,7 +11,7 @@ services:
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_VERSION
-        value: "22.14.0"
+        value: "22.23.4"
       - key: NODE_ENV
         value: production
       - key: API_PREFIX
@@ -80,7 +80,7 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
-        value: "22.14.0"
+        value: "22.23.4"
       - key: SSR_TIMEOUT
         value: "30000"
 
