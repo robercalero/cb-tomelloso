@@ -38,6 +38,11 @@ import { DatabaseSeedModule } from './database-seed/database-seed.module';
       useFactory: (config: ConfigService) => [{
         ttl: Number(config.get('THROTTLE_TTL', 60000)),
         limit: Number(config.get('THROTTLE_LIMIT', 60)),
+        // Las suites e2e hacen decenas de peticiones desde la misma IP;
+        // solo se desactiva en entorno de test explícito.
+        skipIf: () =>
+          config.get<string>('NODE_ENV') === 'test' &&
+          config.get<string>('THROTTLE_DISABLED') === 'true',
       }],
     }),
     DatabaseModule,

@@ -28,7 +28,7 @@ export class DatabaseSeedService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    if (process.env.NODE_ENV === 'production') return;
+    if (process.env.NODE_ENV === 'production' || process.env.SEED_ENABLED === 'false') return;
     const count = await this.newsRepo.count();
     if (count === 0) {
       this.logger.log('Sembrando datos completos de la aplicación...');

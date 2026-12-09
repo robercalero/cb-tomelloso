@@ -47,7 +47,9 @@ export class NewsService {
   }
 
   async registerView(slug: string): Promise<void> {
-    const result = await this.newsRepo.increment({ slug }, 'views', 1);
+    // Solo noticias publicadas: un borrador no debe acumular visitas aunque
+    // se conozca su slug.
+    const result = await this.newsRepo.increment({ slug, isPublished: true }, 'views', 1);
     if (result.affected === 0) {
       throw new NotFoundException(`Noticia con slug "${slug}" no encontrada`);
     }

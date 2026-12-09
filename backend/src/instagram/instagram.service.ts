@@ -97,27 +97,27 @@ export class InstagramService {
           },
         });
         clearTimeout(timeout);
-        if (!resp.ok) return `${this.baseUrl}${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
+        if (!resp.ok) return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         const contentLength = resp.headers.get('content-length');
         if (contentLength && parseInt(contentLength, 10) > MAX_IMAGE_SIZE) {
           this.logger.warn(`Imagen demasiado grande (${contentLength} bytes): ${rawUrl}`);
-          return `${this.baseUrl}${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
+          return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         }
         const buffer = Buffer.from(await resp.arrayBuffer());
         if (buffer.length > MAX_IMAGE_SIZE) {
           this.logger.warn(`Imagen demasiado grande tras descarga (${buffer.length} bytes): ${rawUrl}`);
-          return `${this.baseUrl}${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
+          return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         }
         const contentType = resp.headers.get('content-type') || '';
         if (!contentType.startsWith('image/')) {
           this.logger.warn(`Tipo no imagen (${contentType}): ${rawUrl}`);
-          return `${this.baseUrl}${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
+          return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         }
         const ext = contentType.split('/').pop()?.split(';')[0] || 'jpg';
         const media = await this.mediaService.saveImage(`instagram.${ext}`, buffer, contentType);
-        return `${this.baseUrl}${this.proxyPathId}${media.id}`;
+        return `${this.proxyPathId}${media.id}`;
       } catch {
-        return `${this.baseUrl}${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
+        return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
       }
     };
 
@@ -149,7 +149,7 @@ export class InstagramService {
       imageUrl,
       media,
       category: 'general',
-      source: 'instagram' as any,
+      source: 'instagram',
       sourceUrl: cleanUrl,
       isPublished: true,
       publishedAt: new Date(),

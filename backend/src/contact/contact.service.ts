@@ -25,7 +25,7 @@ export class ContactService {
   }
 
   async findOne(id: number): Promise<ContactMessage> {
-    const message = await this.contactRepo.findOne({ where: { id } });
+    const message = await this.contactRepo.findOne({ where: { id, isActive: true } });
     if (!message) throw new NotFoundException(`Mensaje con id ${id} no encontrado`);
     return message;
   }
