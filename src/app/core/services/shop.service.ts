@@ -105,8 +105,9 @@ export class ShopService {
     );
   }
 
-  getOrderByStripeSession(stripeSessionId: string): Observable<Order | null> {
-    return this.api.get<Order>(`shop/orders/by-stripe-session/${stripeSessionId}`).pipe(
+  getOrderByStripeSession(stripeSessionId: string, email?: string): Observable<Order | null> {
+    const q = email ? `?email=${encodeURIComponent(email)}` : '';
+    return this.api.get<Order>(`shop/orders/by-stripe-session/${stripeSessionId}${q}`).pipe(
       catchError(() => of(null))
     );
   }

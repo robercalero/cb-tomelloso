@@ -324,7 +324,9 @@ export class CheckoutComponent {
         this.errorMessage.set('Error al crear la sesión de pago.');
       } else {
         this.isProcessing.set(false);
-        this.errorMessage.set('Error al procesar el pago. Inténtalo de nuevo.');
+        if (!this.errorMessage()) {
+          this.errorMessage.set('Error al procesar el pago. Inténtalo de nuevo.');
+        }
       }
     });
   }

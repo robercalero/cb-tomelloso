@@ -35,12 +35,12 @@ export class ProductsService {
       qb.andWhere('p.isFeatured = :featured', { featured });
     }
     if (search) {
-      // LIKE y JSON_CONTAINS con caracteres escapados: sin esto un `"` o `%`
-      // rompía la query (500) y `%/_` alteraban el matching.
-      const like = `%${search.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+      // LIKE y JSON_CONTAINS con caracteres escapados: usamos ESCAPE '!' para
+      // evitar ambigüedades de `\` en literales SQL de MariaDB/MySQL.
+      const like = `%${search.replace(/[!%_]/g, m => `!${m}`)}%`;
       const tag = search.toLowerCase().replace(/[\\"]/g, m => `\\${m}`);
       qb.andWhere(
-        '(p.name LIKE :s ESCAPE "\\" OR p.description LIKE :s ESCAPE "\\" OR JSON_CONTAINS(p.tags, :sTag, "$"))',
+        "(p.name LIKE :s ESCAPE '!' OR p.description LIKE :s ESCAPE '!' OR JSON_CONTAINS(p.tags, :sTag, '$'))",
         { s: like, sTag: `"${tag}"` }
       );
     }

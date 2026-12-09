@@ -61,7 +61,7 @@ export class AdminController {
     ] = await Promise.all([
       this.newsRepo.count({ where: { isPublished: true } }),
       this.orderRepo.count({ where: { status: 'pending' } }),
-      this.contactRepo.count({ where: { isRead: false } }),
+      this.contactRepo.count({ where: { isRead: false, isActive: true } }),
       this.memberRepo.count({ where: { isActive: true } }),
       this.productRepo.count({ where: { isActive: true } }),
       this.orderRepo

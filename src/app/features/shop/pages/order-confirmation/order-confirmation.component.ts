@@ -202,9 +202,10 @@ export class OrderConfirmationComponent implements OnInit {
           this.isLoading.set(false);
           return of(null);
         }
+        const email = this.route.snapshot.queryParamMap.get('email') ?? undefined;
         const obs = param.startsWith('cs_')
-          ? this.shopService.getOrderByStripeSession(param)
-          : this.shopService.getOrderByNumber(param, this.route.snapshot.queryParamMap.get('email') ?? undefined);
+          ? this.shopService.getOrderByStripeSession(param, email)
+          : this.shopService.getOrderByNumber(param, email);
         return obs.pipe(catchError(() => of(null)));
       }),
       takeUntilDestroyed(this.destroyRef),
