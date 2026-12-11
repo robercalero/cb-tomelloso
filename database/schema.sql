@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS `players` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_player_dorsal_team` (`team_id`, `dorsal`),
   INDEX `idx_players_team` (`team_id`),
-  INDEX `idx_players_active` (`is_active`)
+  INDEX `idx_players_active` (`is_active`),
   CONSTRAINT `fk_players_team` FOREIGN KEY (`team_id`)
     REFERENCES `teams`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
