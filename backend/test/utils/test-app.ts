@@ -28,12 +28,13 @@ export function createMailMock() {
 
 export function createStripeMock(state: StripeMockState = {}) {
   return {
-    constructEvent: (payload: Buffer, signature: string) => {
+    // jest.fn permite comprobar que la firma se valida con el Buffer en bruto.
+    constructEvent: jest.fn((payload: Buffer, signature: string) => {
       if (state.validSignature && signature !== state.validSignature) {
         throw new Error('Invalid signature');
       }
       return state.event ?? JSON.parse(payload.toString());
-    },
+    }),
     createCheckoutSession: jest.fn().mockImplementation((dto: { orderId: number }) =>
       Promise.resolve({
         url: 'https://checkout.stripe.test/session',

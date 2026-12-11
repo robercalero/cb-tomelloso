@@ -88,4 +88,63 @@ describe('Throttling / Rate limiting (e2e)', () => {
       await app.close();
     }
   });
+
+  it('mantiene el throttling activo con NODE_ENV=production', async () => {
+    const app = await bootWithEnv('production', 'true');
+    try {
+      const server = app.getHttpServer() as Server;
+      for (let i = 0; i < 5; i++) {
+        await request(server)
+          .post('/api/v1/auth/login')
+          .send({ email: 'nadie@test.local', password: 'wrong' })
+          .expect(401);
+      }
+
+      await request(server)
+        .post('/api/v1/auth/login')
+        .send({ email: 'nadie@test.local', password: 'wrong' })
+        .expect(429);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('/auth/refresh tiene un límite de 10 por minuto', async () => {
+    const app = await bootWithEnv('test', 'false');
+    try {
+      const server = app.getHttpServer() as Server;
+      for (let i = 0; i < 10; i++) {
+        await request(server)
+          .post('/api/v1/auth/refresh')
+          .send({ refreshToken: 'token.invalido.x' })
+          .expect(401);
+      }
+
+      await request(server)
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: 'token.invalido.x' })
+        .expect(429);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('/contact tiene un límite de 3 por minuto', async () => {
+    const app = await bootWithEnv('test', 'false');
+    try {
+      const server = app.getHttpServer() as Server;
+      const message = {
+        name: 'Ana',
+        email: 'ana@test.local',
+        message: 'Consulta de prueba',
+      };
+      for (let i = 0; i < 3; i++) {
+        await request(server).post('/api/v1/contact').send(message).expect(201);
+      }
+
+      await request(server).post('/api/v1/contact').send(message).expect(429);
+    } finally {
+      await app.close();
+    }
+  });
 });
