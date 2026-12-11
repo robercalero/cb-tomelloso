@@ -442,6 +442,8 @@ node database/check-schema.js --allow-remote
 - Rama: `chore/audit-hardening`.
 - Commits de la Fase 2B: `863b7b7`, `98d112b`, `3bf8f55`, `2aae16a`.
 - Preparación de Aiven: `2730433` (COLLATE de `media`), `52c9bda` (credenciales aisladas y enmascaradas), `b707a1e` (`DB_SSL_CA`).
+- Cierre de Aiven y documentación: `96c8305`.
+- Commits de la Fase 3: `51b5999`, `5be70d7`, `9881e06`, `de6e61e`, `ae8fca6` y el commit de este informe.
 - Sin push y sin deploy.
 - `git status` limpio tras el commit de este informe.
 
@@ -541,3 +543,313 @@ uq_orders_stripe_session = UNIQUE, BTREE, seq 1, stripe_session_id, Non_unique=0
 ```
 
 No se aplicó la 005 y no se tocó `idx_orders_stripe_session`. No hubo `INSERT`/`UPDATE`/`DELETE`/`DROP` sobre datos.
+
+---
+
+## 12. Fase 3 — Correcciones pequeñas y seguras (2026-12-11)
+
+Alcance: CORS, autorización, `render.yaml`, cabeceras, webhook de Stripe, rate limiting, secretos JWT y smoke test. Sin push, sin deploy y sin iniciar la Fase 4. No se ha vuelto a conectar a Aiven y no se ha tocado `database.module.ts`.
+
+### 12.1 Commits de la fase
+
+```text
+51b5999 fix(config): CORS solo local en desarrollo y validacion JWT de produccion
+5be70d7 test(authz): prueba 401/403/admin en todas las rutas administrativas
+9881e06 test(security): cubre webhook en bruto, throttling de refresh y contacto
+de6e61e chore(deploy): documenta variables de fase 2B y endurece cabeceras SSR
+ae8fca6 feat(scripts): smoke test de solo lectura posterior al despliegue
+```
+
+El commit de este informe va después de los anteriores. No hay push ni deploy.
+
+### 12.2 Punto 1 — CORS
+
+`backend/src/config/cors.ts` centraliza la decisión y `main.ts` solo la consume:
+
+- En desarrollo se añaden `http://localhost:4200` y `http://localhost:4000`, aunque `CORS_ORIGIN` ya esté definido.
+- En producción se descartan todos los orígenes locales (`localhost`/`127.0.0.1`) y se permite siempre `https://cb-tomelloso.onrender.com`.
+- Un origen no permitido no recibe `Access-Control-Allow-Origin`.
+
+Verificación con el backend compilado y `Origin` real:
+
+```text
+DEV origin=http://localhost:4000 -> status=200 ACAO=http://localhost:4000
+DEV origin=http://localhost:4200 -> status=200 ACAO=http://localhost:4200
+DEV origin=https://cb-tomelloso.onrender.com -> status=200 ACAO=https://cb-tomelloso.onrender.com
+DEV origin=https://evil.example.com -> status=200 ACAO=(ausente)
+
+PROD origin=http://localhost:4000 -> status=200 ACAO=(ausente)
+PROD origin=http://localhost:4200 -> status=200 ACAO=(ausente)
+PROD origin=https://cb-tomelloso.onrender.com -> status=200 ACAO=https://cb-tomelloso.onrender.com
+PROD origin=https://evil.example.com -> status=200 ACAO=(ausente)
+```
+
+La prueba de producción se hizo con `NODE_ENV=production` y `CORS_ORIGIN=http://localhost:4000,https://cb-tomelloso.onrender.com` para demostrar que el filtro no depende de una configuración correcta.
+
+**Clasificación: VERIFICADO** (unitarias y ejecución real en modo producción local). El comportamiento del servicio ya desplegado en Render queda **PENDIENTE EN PRODUCCIÓN** hasta el próximo deploy.
+
+### 12.3 Punto 2 — Autorización de endpoints administrativos
+
+El inventario **no se mantiene a mano**: `backend/scripts/list-admin-endpoints.js` lee los metadatos de los controladores (`PATH_METADATA`, `METHOD_METADATA`, `ROLES_KEY`, `GUARDS_METADATA`). El test e2e usa el mismo criterio sobre la aplicación Nest ya arrancada (`backend/test/utils/admin-routes.ts`).
+
+```text
+Endpoints administrativos: 46
+POST   /api/v1/activities                         admin,editor ActivitiesController.create
+DELETE /api/v1/activities/:id                     admin        ActivitiesController.remove
+PATCH  /api/v1/activities/:id                     admin,editor ActivitiesController.update
+POST   /api/v1/admin/migrate-instagram-images     admin,editor AdminController.migrateInstagramImages
+POST   /api/v1/admin/seed                         admin        AdminController.seedShop
+GET    /api/v1/admin/stats                        admin,editor AdminController.getStats
+GET    /api/v1/contact                            admin        ContactController.findAll
+DELETE /api/v1/contact/:id                        admin        ContactController.remove
+GET    /api/v1/contact/:id                        admin        ContactController.findOne
+POST   /api/v1/gallery                            admin,editor GalleryController.create
+DELETE /api/v1/gallery/:id                        admin        GalleryController.remove
+PATCH  /api/v1/gallery/:id                        admin,editor GalleryController.update
+POST   /api/v1/instagram/import-url               admin,editor InstagramController.importFromUrl
+POST   /api/v1/matches                            admin,editor MatchesController.create
+DELETE /api/v1/matches/:id                        admin        MatchesController.remove
+PATCH  /api/v1/matches/:id                        admin,editor MatchesController.update
+GET    /api/v1/members                            admin        MembersController.findAll
+DELETE /api/v1/members/:id                        admin        MembersController.remove
+GET    /api/v1/members/:id                        admin        MembersController.findOne
+PATCH  /api/v1/members/:id                        admin        MembersController.update
+POST   /api/v1/news                               admin,editor NewsController.create
+DELETE /api/v1/news/:id                           admin        NewsController.remove
+PATCH  /api/v1/news/:id                           admin,editor NewsController.update
+POST   /api/v1/players                            admin,editor PlayersController.create
+DELETE /api/v1/players/:id                        admin        PlayersController.remove
+PATCH  /api/v1/players/:id                        admin,editor PlayersController.update
+POST   /api/v1/shop/categories                    admin,editor ProductCategoriesController.create
+DELETE /api/v1/shop/categories/:id                admin        ProductCategoriesController.remove
+PATCH  /api/v1/shop/categories/:id                admin,editor ProductCategoriesController.update
+GET    /api/v1/shop/orders                        admin,editor OrdersController.findAll
+PATCH  /api/v1/shop/orders/:id/status             admin,editor OrdersController.updateStatus
+GET    /api/v1/shop/orders/admin/:orderNumber     admin,editor OrdersController.findForAdmin
+POST   /api/v1/shop/products                      admin,editor ProductsController.create
+DELETE /api/v1/shop/products/:id                  admin        ProductsController.remove
+PATCH  /api/v1/shop/products/:id                  admin,editor ProductsController.update
+POST   /api/v1/sponsors                           admin        SponsorsController.create
+DELETE /api/v1/sponsors/:id                       admin        SponsorsController.remove
+PATCH  /api/v1/sponsors/:id                       admin        SponsorsController.update
+POST   /api/v1/teams                              admin,editor TeamsController.create
+DELETE /api/v1/teams/:id                          admin        TeamsController.remove
+PATCH  /api/v1/teams/:id                          admin,editor TeamsController.update
+GET    /api/v1/users                              admin        UsersController.findAll
+POST   /api/v1/users                              admin        UsersController.create
+DELETE /api/v1/users/:id                          admin        UsersController.remove
+GET    /api/v1/users/:id                          admin        UsersController.findOne
+PATCH  /api/v1/users/:id                          admin        UsersController.update
+```
+
+`backend/test/admin-authz.e2e-spec.ts` recorre esa lista completa y comprueba, para **cada** ruta:
+
+- sin token → `401`;
+- token de un usuario `socio` → `403`;
+- token de un usuario `admin` → ninguna respuesta `401`/`403` ni `5xx`.
+
+También verifica que todas declaran `admin` y los guards `JwtAuthGuard` + `RolesGuard`. El test falla si una ruta marcada como `admin` pierde alguno de esos guards, porque la lista se regenera desde los controladores en cada ejecución. Limitación conocida: una ruta nueva que **debería** ser administrativa pero no lleva `@Roles('admin')` no aparece en el inventario; la revisión de rutas de escritura sigue siendo necesaria al añadir endpoints.
+
+Rutas de escritura **sin autenticación, por diseño** (no son un fallo de esta fase): `POST /members`, `POST /contact`, `POST /shop/orders`, escrituras del carrito (`POST/PATCH/DELETE /shop/cart/...`), `POST /news/:slug/view` y `POST /shop/payments/checkout`/`webhook`. `GET /media/proxy` es público y **no existe ninguna ruta administrativa de escritura en `media`**; `GET /instagram/status` también es público.
+
+**Clasificación: VERIFICADO EN MARIADB** (46/46 rutas con 401, 403 y acceso admin correctos). El mismo test está preparado para MySQL 8.4, pero allí sigue **PENDIENTE EN MYSQL 8.4**.
+
+### 12.4 Punto 3 — `render.yaml`
+
+Auditoría automática del YAML:
+
+```text
+TOTAL_VARS=33
+SECRETS=DB_PASSWORD,JWT_SECRET,JWT_REFRESH_SECRET,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET,MAIL_USER,MAIL_PASS
+SECRETS_CON_VALUE=[]
+VARS_PROHIBIDAS=(ninguna)
+```
+
+- Los 7 secretos usan `sync: false` y **ninguno tiene `value`**.
+- No hay variables de Aiven ni de certificados (`DB_SSL_CA`, `*_CERT`, `AIVEN`, `CA_CERT`).
+- Se documentan dos variables no secretas de la Fase 2B: `DB_TIMEZONE="Z"` y `TZ=UTC`. **`DB_TIMEZONE` no la consume el código actual**; queda documentada para una futura configuración horaria y no altera la conexión. `TZ=UTC` fija el proceso Node en UTC, igual que Render.
+- `DB_SYNC=false`, `DB_SSL=REQUIRED` y el resto de valores públicos permanecen sin cambios.
+
+**Clasificación: VERIFICADO** (auditoría estática del archivo). La aplicación efectiva de las variables en Render queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 12.5 Punto 4 — Cabeceras de seguridad
+
+Versiones reales instaladas:
+
+- Backend: `helmet` **8.2.0** (`backend/package.json` declara `^8.2.0`).
+- Frontend SSR: `helmet` **7.2.0** (dependencia de la raíz, `^7.1.0`).
+
+Existe una discrepancia con la versión 7.2.0 esperada para el backend: el árbol instalado y bloqueado resuelve 8.2.0. No se ha cambiado la versión en esta fase; se documenta para que la decisión sea consciente.
+
+Cabeceras observadas en el backend compilado (`GET /api/v1/health`, modo desarrollo):
+
+```text
+strict-transport-security=max-age=31536000; includeSubDomains
+x-frame-options=SAMEORIGIN
+referrer-policy=no-referrer
+x-content-type-options=nosniff
+content-security-policy=default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* http://localhost:4200 https://cb-tomelloso.onrender.com;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests;connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* http://localhost:4200 https://cb-tomelloso.onrender.com
+cross-origin-opener-policy=same-origin-allow-popups
+cross-origin-resource-policy=cross-origin
+```
+
+Cabeceras observadas en el SSR compilado con `RENDER=true` (modo producción):
+
+```text
+strict-transport-security=max-age=31536000; includeSubDomains
+x-frame-options=SAMEORIGIN
+referrer-policy=no-referrer
+x-content-type-options=nosniff
+content-security-policy=default-src 'self';script-src 'self' 'unsafe-inline';style-src 'self' 'unsafe-inline' https:;img-src 'self' data: blob: https:;connect-src 'self' https://cb-tomelloso-api.onrender.com;font-src 'self' https: data:;frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com;worker-src 'self' blob:;base-uri 'self';form-action 'self';frame-ancestors 'self';object-src 'none';script-src-attr 'none';upgrade-insecure-requests
+```
+
+Cambios aplicados (bajo riesgo) en `src/server.ts`:
+
+- Los orígenes `localhost`/`127.0.0.1` del CSP solo se incluyen fuera de producción. Se considera producción si `NODE_ENV=production` **o** existe `RENDER=true` (Render la define automáticamente), de modo que el despliegue no depende de que `NODE_ENV` llegue al servicio de frontend.
+- HSTS alineado con el backend: `max-age=31536000; includeSubDomains`, sin `preload`.
+
+Brechas y propuestas **no aplicadas**:
+
+- `script-src 'unsafe-inline'` en el frontend es necesario hoy para los scripts inline de hidratación/estado de Angular. Una CSP estricta requeriría nonce/hash (`autoCsp` de Angular) y pruebas de hidratación; no se aplica en esta fase.
+- `style-src` admite `'unsafe-inline'` y cualquier `https:` por los estilos e iconos actuales. Endurecerlo exige inventariar los orígenes reales.
+- No se envía `Permissions-Policy`. Se propone `camera=(), microphone=(), geolocation=()` tras confirmar que ninguna página usa geolocalización.
+- Stripe: el checkout actual **redirige** a Stripe, no incrusta Stripe.js/Elements; por eso no se añaden dominios de Stripe al CSP. Si en el futuro se usa Stripe Elements harían falta, como mínimo: `script-src https://js.stripe.com`, `frame-src https://js.stripe.com https://hooks.stripe.com` y `connect-src https://api.stripe.com`. No se aplica ahora para no romper el flujo actual.
+- Material/icons: las fuentes se sirven por `https:`, ya permitido; no requiere cambios.
+- Proxy de media: el navegador llama al backend (`https://cb-tomelloso-api.onrender.com`), ya presente en `connect-src`; las imágenes del proxy entran por `img-src https:`. No requiere cambios.
+
+**Clasificación: VERIFICADO** (cabeceras reales en local, backend y SSR). La comprobación sobre las URLs de Render queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 12.6 Punto 5 — Webhook de Stripe
+
+Estado del código:
+
+- `NestFactory.create(AppModule, { rawBody: true })` y el controlador usan `req.rawBody`.
+- `PaymentsService` fija `apiVersion: '2025-02-24.acacia'` y valida con `stripe.webhooks.constructEvent(payload, signature, webhookSecret)`.
+- Firma inválida o ausente → `400` antes de tocar pedidos/stock.
+
+`backend/test/webhook.e2e-spec.ts` añade:
+
+- `constructEvent` recibe un **`Buffer`** cuyo contenido coincide con el cuerpo JSON enviado (no un objeto reserializado).
+- Firma inválida → `400`; el pedido sigue `pending` y el stock no cambia.
+- Sin firma/cuerpo → `400` y `constructEvent` no se llama.
+- Se conservan las pruebas de firma válida (`201`), duplicados y ausencia de efectos laterales de `shop.e2e-spec.ts`.
+
+**Clasificación: VERIFICADO EN MARIADB** (con SDK de Stripe mockeado). La validación con Stripe real y el secreto de producción queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 12.7 Punto 6 — Rate limiting
+
+- `ThrottlerGuard` es global (`APP_GUARD`) y no se desactiva con `THROTTLE_DISABLED` fuera de `NODE_ENV=test`.
+- Límites: `POST /auth/login` 5/minuto, `POST /auth/refresh` 10/minuto, `POST /contact` 3/minuto y `POST /auth/register` 3/hora.
+- `trust proxy = 1` permite usar la IP real de Render en el throttle.
+
+`backend/test/throttle.e2e-spec.ts` cubre ahora:
+
+- login: 5 intentos → `401`, el sexto → `429`;
+- el throttling sigue activo con `NODE_ENV=production` aunque `THROTTLE_DISABLED=true`;
+- refresh: 10 intentos → `401`, el undécimo → `429`;
+- contacto: 3 envíos → `201`, el cuarto → `429`.
+
+**Clasificación: VERIFICADO** (e2e con la aplicación real). El comportamiento bajo el proxy de Render queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 12.8 Punto 7 — Secretos JWT en producción
+
+`backend/src/config/validate-env.ts` se ejecuta en `main.ts` **antes** de `NestFactory.create`, por lo que un despliegue mal configurado no llega a abrir conexiones ni aceptar peticiones. En producción exige:
+
+- `JWT_SECRET` y `JWT_REFRESH_SECRET` presentes;
+- longitud mínima de 32 caracteres;
+- valores distintos entre sí;
+- `BASE_URL` y `FRONTEND_URL` presentes y sin `localhost`.
+
+Los mensajes solo nombran la variable, nunca su valor. Ejecución real del binario compilado:
+
+```text
+Error: JWT_SECRET debe tener al menos 32 caracteres en producción
+SHORT_SECRET_EXIT=1
+
+Error: JWT_SECRET y JWT_REFRESH_SECRET deben ser distintos en producción
+EQUAL_SECRET_EXIT=1
+```
+
+Las unitarias cubren también secreto ausente, URLs con localhost y que el mensaje no contiene el valor del secreto.
+
+**Clasificación: VERIFICADO.**
+
+### 12.9 Punto 8 — Smoke test
+
+`scripts/smoke-test.js` (solo lectura, sin credenciales):
+
+```text
+node scripts/smoke-test.js https://cb-tomelloso-api.onrender.com
+```
+
+Comprueba `GET /api/v1/health`, `/teams`, `/players`, `/matches`, `/matches/upcoming`, `/news`, `/sponsors`, `/shop/products` (esperado `200`) y `/contact` (esperado `401`). Muestra método, ruta, estado, tiempo, si el cuerpo es JSON válido y el resultado. Sale con `0` si todo coincide, `1` si hay fallos y `2` si la URL no es válida.
+
+Ejecución real contra producción (segunda pasada, servicio ya caliente):
+
+```text
+Smoke test (solo lectura) contra https://cb-tomelloso-api.onrender.com
+GET    /api/v1/health                     200       175ms sí    OK
+GET    /api/v1/teams                      200       126ms sí    OK
+GET    /api/v1/players                    200       183ms sí    OK
+GET    /api/v1/matches                    200        84ms sí    OK
+GET    /api/v1/matches/upcoming           200        82ms sí    OK
+GET    /api/v1/news                       200        85ms sí    OK
+GET    /api/v1/sponsors                   200        79ms sí    OK
+GET    /api/v1/shop/products              200        97ms sí    OK
+GET    /api/v1/contact                    401        66ms sí    OK
+RESULTADO: OK
+SMOKE_PROD_2_EXIT=0
+```
+
+La primera pasada tras el arranque en frío de Render agotó el timeout de 15 s en `/health` y `/teams` (`RESULTADO: 2 fallo(s)`, exit 1); el resto respondió. Es el comportamiento esperado del plan gratuito y no un fallo de la API. También se probó contra un servidor local simulado: 9/9 OK, exit 0.
+
+**Clasificación: VERIFICADO** (incluida una ejecución real de solo lectura). No se ha desplegado nada.
+
+### 12.10 Verificación literal
+
+```text
+Unitarias backend:       Test Suites: 7 passed, 7 total
+                         Tests:       27 passed, 27 total
+                         UNIT_EXIT=0
+
+e2e (synchronize):       Test Suites: 7 passed, 7 total
+                         Tests:       49 passed, 49 total
+                         E2E_SYNC_EXIT=0
+
+e2e Fase B (DB_SYNC=false, E2E_PRESERVE_SCHEMA=true):
+                         Test Suites: 7 passed, 7 total
+                         Tests:       49 passed, 49 total
+                         E2E_PHASE_B_2_EXIT=0
+
+Build backend:           nest build → BACKEND_BUILD_EXIT=0
+Build frontend:          ng build → FRONTEND_BUILD_EXIT=0
+                         (aviso preexistente: main 599.75 kB > 500 kB)
+Inventario admin:        Endpoints administrativos: 46, ROUTES_EXIT=0
+Auditoría render.yaml:   33 variables, 7 secretos, 0 con valor
+```
+
+En la **primera** ejecución completa de la Fase B, `test/auth.e2e-spec.ts` falló de forma transitoria tras 196 s; la suite aislada y la repetición completa dieron `11/11` y `49/49`. Se documenta para no ocultar el episodio; no se reprodujo.
+
+Motor local: MariaDB 12.3.2. La ejecución en MySQL 8.4.13 sigue **PENDIENTE EN MYSQL 8.4** (no hay Docker en este equipo).
+
+### 12.11 Clasificación por punto
+
+| Punto | Clasificación | Nota |
+| --- | --- | --- |
+| 1. CORS | **VERIFICADO** | Dev/prod local; Render pendiente de deploy |
+| 2. Autorización | **VERIFICADO EN MARIADB** | 46 rutas, 401/403/admin; MySQL 8.4 pendiente |
+| 3. `render.yaml` | **VERIFICADO** | 7 secretos `sync: false` sin valor; sin vars de Aiven |
+| 4. Cabeceras | **VERIFICADO** | Helmet 8.2.0 backend, 7.2.0 frontend; Render pendiente |
+| 5. Webhook Stripe | **VERIFICADO EN MARIADB** | Raw body y firma; Stripe real pendiente |
+| 6. Rate limiting | **VERIFICADO** | Login/refresh/contact y modo producción |
+| 7. Secretos JWT | **VERIFICADO** | Arranque aborta con mensaje claro y exit 1 |
+| 8. Smoke test | **VERIFICADO** | 9/9 en producción caliente; sin credenciales |
+
+### 12.12 Pendientes y avisos
+
+- **Sin push y sin deploy.** La Fase 4 no se ha iniciado.
+- **Rotar la contraseña de Aiven**, actualizarla en Render y **borrar `backend/.env.aiven` y `backend/certs/`** después de la rotación. No se ha impreso su contenido.
+- `DB_TIMEZONE` está documentada en `render.yaml` pero el código no la consume; no se ha modificado la conexión.
+- Discrepancia de versión: el backend usa `helmet` 8.2.0, no 7.2.0. No se cambió en esta fase.
+- Pendiente en producción tras el deploy: comprobar CORS real, cabeceras en las URLs de Render y un webhook de Stripe real.
+- Pendiente en MySQL 8.4: repetir las suites e2e con `mysql:8.4.13`.
