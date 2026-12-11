@@ -17,6 +17,7 @@
  * No modifica nada. Sale con codigo 1 si hay FAIL.
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 
@@ -30,6 +31,26 @@ dotenv.config({ path: path.join(backendDir, '.env'), override: false, quiet: tru
 const args = process.argv.slice(2);
 const hasFlag = (flag) => args.includes(flag);
 
+// El fichero de credenciales de Aiven solo se carga con --allow-remote.
+const aivenEnvPath = path.join(backendDir, '.env.aiven');
+if (hasFlag('--allow-remote')) {
+  if (fs.existsSync(aivenEnvPath)) {
+    dotenv.config({ path: aivenEnvPath, override: true, quiet: true });
+  } else if (
+    process.env.DB_SSL !== 'REQUIRED' &&
+    !/aivencloud\.com/i.test(process.env.DB_HOST || '')
+  ) {
+    console.error(
+      'ERROR: --allow-remote requiere backend/.env.aiven (ignorado por Git) o variables DB_* de Aiven ya exportadas.',
+    );
+    process.exit(2);
+  }
+  if (!process.env.DB_NAME) {
+    console.error('ERROR: falta DB_NAME en el entorno remoto.');
+    process.exit(2);
+  }
+}
+
 const dbConfig = {
   host: process.env.DB_HOST || '127.0.0.1',
   port: Number(process.env.DB_PORT || 3306),
@@ -42,6 +63,18 @@ const dbConfig = {
 };
 
 const isRemote = /aivencloud\.com/i.test(dbConfig.host) || process.env.DB_SSL === 'REQUIRED';
+
+// Nunca imprimir el host ni la password en claro. Se aplica a logs y errores.
+function maskHost(host) {
+  return isRemote ? '*** (host remoto oculto)' : host;
+}
+
+function sanitize(text) {
+  let out = String(text ?? '');
+  if (dbConfig.host) out = out.split(dbConfig.host).join('***');
+  if (dbConfig.password) out = out.split(dbConfig.password).join('***');
+  return out;
+}
 
 const DUPLICATES_QUERY =
   'SELECT stripe_session_id, COUNT(*) AS total FROM orders WHERE stripe_session_id IS NOT NULL GROUP BY stripe_session_id HAVING COUNT(*) > 1 ORDER BY total DESC, stripe_session_id;';
@@ -98,7 +131,7 @@ function hasEnumValue(columnType, value) {
 
 function banner() {
   console.log('CB Tomelloso - check-schema (solo lectura)');
-  console.log(`Base de datos: ${dbConfig.database || '(sin DB_NAME)'} @ ${dbConfig.host}:${dbConfig.port}`);
+  console.log(`Base de datos: ${dbConfig.database || '(sin DB_NAME)'} @ ${maskHost(dbConfig.host)}:${dbConfig.port}`);
   console.log(`Entorno: ${isRemote ? 'REMOTO (Aiven/SSL)' : 'LOCAL'}`);
   console.log('');
 }
@@ -132,6 +165,14 @@ async function main() {
   let conn;
   try {
     conn = await mysql.createConnection(dbConfig);
+
+    if (hasFlag('--server-info')) {
+      const [rows] = await conn.query(
+        'SELECT VERSION() AS version, @@global.sql_mode AS sql_mode, @@global.time_zone AS time_zone, @@global.collation_server AS collation_server',
+      );
+      console.log(JSON.stringify(rows[0], null, 2));
+      return 0;
+    }
 
     if (hasFlag('--duplicates')) {
       if (!(await tableExists(conn, 'orders'))) {
@@ -316,14 +357,14 @@ async function main() {
         },
         { PASS: 0, FAIL: 0, WARN: 0, INFO: 0 },
       );
-      console.log(JSON.stringify({ database: dbConfig.database, host: dbConfig.host, remote: isRemote, summary, results }, null, 2));
+      console.log(JSON.stringify({ database: dbConfig.database, host: maskHost(dbConfig.host), remote: isRemote, summary, results }, null, 2));
     } else {
       printResults(results);
     }
 
     return results.some((result) => result.status === 'FAIL') ? 1 : 0;
   } catch (error) {
-    console.error(`ERROR de conexion/consulta: ${error.code || ''} ${error.message}`);
+    console.error(`ERROR de conexion/consulta: ${sanitize(`${error.code || ''} ${error.message}`)}`);
     return 1;
   } finally {
     if (conn) await conn.end();
@@ -333,6 +374,6 @@ async function main() {
 main()
   .then((code) => process.exit(code))
   .catch((error) => {
-    console.error('ERROR FATAL:', error);
+    console.error('ERROR FATAL:', sanitize(error && (error.stack || error.message) ? error.stack || error.message : error));
     process.exit(1);
   });

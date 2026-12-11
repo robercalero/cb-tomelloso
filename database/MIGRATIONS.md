@@ -52,7 +52,12 @@ node database/migrate.js --apply
 # Aplicar pendientes en Aiven (requiere las dos guardas)
 # ALLOW_AIVEN=true en el entorno
 node database/migrate.js --apply --allow-remote
+
+# Información del servidor (solo lectura; no imprime host ni password)
+node database/check-schema.js --server-info --allow-remote
 ```
+
+Con `--allow-remote`, ambos scripts cargan `backend/.env.aiven` (ignorado por Git). Las salidas **enmascaran el host remoto** y nunca imprimen la password; los errores de conexión también se sanean antes de mostrarse.
 
 El runner:
 
@@ -78,6 +83,40 @@ Reglas:
 - **`001` nunca se baselinea en remoto.** Es solo local y contiene un hash placeholder.
 - No se baselinea nada que no haya confirmado el responsable del proyecto.
 - Después de un baseline, ejecuta `check-schema` para verificar el esquema real. El baseline no demuestra que el SQL se haya aplicado.
+
+## Permisos MySQL necesarios
+
+El runner no necesita `SUPER`, `DROP`, `DELETE` ni `UPDATE`. Con un usuario restringido, el mínimo sobre la base de datos de destino es:
+
+| Permiso | Para qué |
+|---|---|
+| `SELECT` | Leer `information_schema` y comprobar columnas, ENUM, índices y duplicados |
+| `ALTER` | Añadir columnas y modificar los ENUM de `teams` y `members` |
+| `CREATE` | Crear `schema_migrations` y la tabla `media` |
+| `INDEX` | Crear `uq_orders_stripe_session` |
+| `INSERT` | Registrar cada migración aplicada en `schema_migrations` |
+
+`check-schema` solo necesita `SELECT`. El usuario `avnadmin` de Aiven suele tener `ALL PRIVILEGES` sobre la base del servicio; si se usa un usuario restringido, concede el conjunto anterior. Para comprobarlo (solo lectura): `SHOW GRANTS FOR CURRENT_USER();`.
+
+## Credenciales de Aiven
+
+El flujo local sigue leyendo `backend/.env`. Las credenciales de producción **no** se guardan ahí:
+
+- Guárdalas en `backend/.env.aiven` (ignorado por Git) con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` y `DB_SSL=REQUIRED`.
+- Ese fichero **solo** se carga cuando se pasa `--allow-remote`. Sin esa bandera, el flujo local no lo toca.
+- Con `--allow-remote`, si no existe el fichero ni hay variables `DB_*` de Aiven exportadas en el entorno, el script aborta con código 2 en vez de usar por error las credenciales locales.
+- Host y contraseña se enmascaran en todas las salidas, incluidos los errores.
+- Bórralo al terminar y rota la contraseña en Aiven.
+
+## Cómo interpretar `check-schema`
+
+- `PASS`: el esquema cumple lo que espera el código.
+- `FAIL`: bloquea el despliegue; el script sale con código 1.
+- `WARN`: no bloquea (código 0), pero exige revisión. En `collations`:
+  - En MariaDB las columnas `JSON` (`news.media`, `products.images`, `products.sizes`, `products.colors`, `products.tags`) aparecen como `longtext utf8mb4_bin`. Es normal; en MySQL 8.4 `JSON` no tiene collation.
+  - Si el aviso nombra la tabla `media` con `utf8mb4_0900_ai_ci` u otra collation, decide si aplicar la 005 opcional. No se aplica sola.
+  - `--strict-collation` convierte estos avisos en `FAIL` para usarlo como gate estricto.
+- `INFO`: nunca bloquea. `schema_migrations: no existe` significa que el runner aún no ha aplicado nada; se crea en el primer `--apply`.
 
 ## Migraciones disponibles
 

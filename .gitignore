@@ -49,6 +49,8 @@ Thumbs.db
 .env.local
 .env.development
 .env.production
+.env.aiven
+.env.aiven.*
 .env.*.local
 !.env.example
 !backend/.env.example

@@ -28,6 +28,27 @@ dotenv.config({ path: path.join(backendDir, '.env'), override: false, quiet: tru
 
 const args = process.argv.slice(2);
 const hasFlag = (flag) => args.includes(flag);
+
+// El fichero de credenciales de Aiven solo se carga con --allow-remote.
+// Asi el flujo local sigue usando backend/.env y no hay sorpresas.
+const aivenEnvPath = path.join(backendDir, '.env.aiven');
+if (hasFlag('--allow-remote')) {
+  if (fs.existsSync(aivenEnvPath)) {
+    dotenv.config({ path: aivenEnvPath, override: true, quiet: true });
+  } else if (
+    process.env.DB_SSL !== 'REQUIRED' &&
+    !/aivencloud\.com/i.test(process.env.DB_HOST || '')
+  ) {
+    console.error(
+      'ERROR: --allow-remote requiere backend/.env.aiven (ignorado por Git) o variables DB_* de Aiven ya exportadas.',
+    );
+    process.exit(2);
+  }
+  if (!process.env.DB_NAME) {
+    console.error('ERROR: falta DB_NAME en el entorno remoto.');
+    process.exit(2);
+  }
+}
 const getOpt = (name) => {
   const prefix = `--${name}=`;
   const found = args.find((arg) => arg.startsWith(prefix));
@@ -53,6 +74,18 @@ const dbConfig = {
 
 const isRemote = /aivencloud\.com/i.test(dbConfig.host) || process.env.DB_SSL === 'REQUIRED';
 
+// Nunca imprimir el host ni la password en claro. Se aplica a logs y errores.
+function maskHost(host) {
+  return isRemote ? '*** (host remoto oculto)' : host;
+}
+
+function sanitize(text) {
+  let out = String(text ?? '');
+  if (dbConfig.host) out = out.split(dbConfig.host).join('***');
+  if (dbConfig.password) out = out.split(dbConfig.password).join('***');
+  return out;
+}
+
 function usage() {
   console.log('Uso: node database/migrate.js <comando> [opciones]');
   console.log('');
@@ -73,7 +106,7 @@ function usage() {
 
 function banner() {
   console.log('CB Tomelloso - migraciones SQL');
-  console.log(`Base de datos: ${dbConfig.database || '(sin DB_NAME)'} @ ${dbConfig.host}:${dbConfig.port}`);
+  console.log(`Base de datos: ${dbConfig.database || '(sin DB_NAME)'} @ ${maskHost(dbConfig.host)}:${dbConfig.port}`);
   console.log(`Entorno: ${isRemote ? 'REMOTO (Aiven/SSL)' : 'LOCAL'}`);
   console.log('');
 }
@@ -434,7 +467,7 @@ async function cmdApply(conn) {
     try {
       await conn.query(migration.sql);
     } catch (error) {
-      console.error(`ERROR al ejecutar ${migration.name}: ${error.code || ''} ${error.message}`);
+      console.error(`ERROR al ejecutar ${migration.name}: ${sanitize(`${error.code || ''} ${error.message}`)}`);
       console.error('La migracion NO se marca como aplicada. Es idempotente: corrige y repite.');
       return 1;
     }
@@ -539,7 +572,7 @@ async function main() {
     usage();
     return 2;
   } catch (error) {
-    console.error(`ERROR de conexion/ejecucion: ${error.code || ''} ${error.message}`);
+    console.error(`ERROR de conexion/ejecucion: ${sanitize(`${error.code || ''} ${error.message}`)}`);
     return 1;
   } finally {
     if (conn) await conn.end();
@@ -549,6 +582,6 @@ async function main() {
 main()
   .then((code) => process.exit(code))
   .catch((error) => {
-    console.error('ERROR FATAL:', error);
+    console.error('ERROR FATAL:', sanitize(error && (error.stack || error.message) ? error.stack || error.message : error));
     process.exit(1);
   });

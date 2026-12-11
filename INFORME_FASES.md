@@ -412,7 +412,10 @@ node database/check-schema.js --allow-remote
 - **Ventana del índice único:** el `ALTER TABLE ... ADD UNIQUE` bloquea la tabla. Ejecutar con la tienda en mantenimiento o poco tráfico. Si aparece un duplicado entre el preflight y el `ALTER`, el runner no marca 003; hay que resolverlo y repetir.
 - **`idx_orders_stripe_session`:** redundante una vez creado el único. **No se elimina automáticamente.** Retirada opcional y separada, tras confirmar `SHOW INDEX FROM orders`.
 - **Dump obsoleto:** `database/backups/dump_completo_2026-06-09_OBSOLETO.sql` usa identificadores con comillas dobles. No se ejecuta. Si se restaurara, hacerlo con `ANSI_QUOTES` o convertir a backticks.
-- **`media.service.ts`:** su `CREATE TABLE IF NOT EXISTS media` no fija `COLLATE`. En un entorno nuevo, ejecutar 003 antes de arrancar la app evita la desviación. No se modificó en esta fase para no mezclar cambios de aplicación con migraciones.
+- **`media.service.ts` (corregido):** su `CREATE TABLE IF NOT EXISTS media` ya fija `COLLATE=utf8mb4_unicode_ci`, igual que `schema.sql` y la migración 003. En un entorno nuevo no hereda `utf8mb4_0900_ai_ci`.
+- **Credenciales de Aiven:** `backend/.env.aiven` está ignorado por Git y solo se carga con `--allow-remote`. Si falta y no hay variables `DB_*` remotas exportadas, el runner aborta con código 2. Host y contraseña se enmascaran en todas las salidas y errores.
+- **Permisos MySQL del runner:** `SELECT` (`information_schema` y duplicados), `ALTER` (columnas y ENUM), `CREATE` (`schema_migrations` y `media`), `INDEX` (`uq_orders_stripe_session`) e `INSERT` (registro de migraciones). `check-schema` solo necesita `SELECT`.
+- **WARN/INFO de `check-schema`:** `WARN` no bloquea (código 0) y `INFO` nunca bloquea. El `WARN` de collations en MariaDB corresponde a columnas `JSON` que allí son `longtext utf8mb4_bin`; en MySQL 8.4 `JSON` no tiene collation. Si el aviso nombra la tabla `media`, hay que decidir si aplicar la 005. El `INFO schema_migrations: no existe` solo indica que el runner todavía no ha aplicado nada.
 - **Credencial local en `schema.sql`:** el bloque `CREATE USER` contiene una password de ejemplo local, preexistente. No es una credencial de producción y no se ha tocado. Para tests se elimina del SQL generado.
 - **Frontend:** persiste el aviso de presupuesto del bundle `main` (599.75 kB frente a 500 kB). No rompe el build (exit 0); es deuda de rendimiento, no de esta fase.
 - **`@nestjs/core`:** `11.2.12` sigue bloqueado por `@nestjs/common` 11.1.24. Requiere decisión del usuario para subir `common` a 11.2.x.
@@ -439,3 +442,22 @@ node database/check-schema.js --allow-remote
 - Commits de la Fase 2B: `863b7b7`, `98d112b`, `3bf8f55`, `2aae16a`.
 - Sin push y sin deploy.
 - `git status` limpio tras el commit de este informe.
+
+---
+
+## 11. Ejecución en Aiven (2026-12-11)
+
+Estado: **NO INICIADA — bloqueada por credenciales**.
+
+En esta fecha se comprobó el repositorio y el entorno local:
+
+- `backend/.env.aiven` **no existe** (tampoco hay copia en Escritorio, Descargas, Documentos, OneDrive ni en el directorio temporal).
+- `backend/.env` apunta a la base local (`DB_HOST` local, `DB_SSL=DISABLED`) y no se ha usado contra Aiven.
+- `.gitignore` ya incluye `.env.aiven` y `.env.aiven.*`; `git check-ignore -v backend/.env.aiven` devuelve código 0.
+- No se ha ejecutado ninguna conexión, migración ni consulta contra Aiven.
+- No se ha aplicado la 005 ni se ha tocado `idx_orders_stripe_session`.
+- No se ha modificado ningún dato.
+
+Para desbloquear el Paso 1 basta con crear `backend/.env.aiven` con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` y `DB_SSL=REQUIRED`. El runner y `check-schema` lo cargan únicamente al pasar `--allow-remote` y enmascaran host y contraseña.
+
+Orden previsto, sin cambios: **backup → `check-schema` → `--dry-run` → parada y revisión → `--apply` 002/003/004 → `check-schema` → segundo `--apply` (0 aplicadas) → despliegue**. La 005 queda fuera.
