@@ -105,6 +105,7 @@ El flujo local sigue leyendo `backend/.env`. Las credenciales de producción **n
 - Guárdalas en `backend/.env.aiven` (ignorado por Git) con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` y `DB_SSL=REQUIRED`.
 - Ese fichero **solo** se carga cuando se pasa `--allow-remote`. Sin esa bandera, el flujo local no lo toca.
 - Con `--allow-remote`, si no existe el fichero ni hay variables `DB_*` de Aiven exportadas en el entorno, el script aborta con código 2 en vez de usar por error las credenciales locales.
+- Si el handshake falla con `self-signed certificate in certificate chain`, añade `DB_SSL_CA` con la ruta al `ca.pem` de Aiven (absoluta o relativa a `backend/`). Es opcional y **solo la usan el runner y `check-schema`**; la aplicación sigue con `ssl: {}`. Si la ruta no existe, el script aborta con código 2.
 - Host y contraseña se enmascaran en todas las salidas, incluidos los errores.
 - Bórralo al terminar y rota la contraseña en Aiven.
 

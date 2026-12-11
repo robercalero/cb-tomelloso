@@ -414,6 +414,7 @@ node database/check-schema.js --allow-remote
 - **Dump obsoleto:** `database/backups/dump_completo_2026-06-09_OBSOLETO.sql` usa identificadores con comillas dobles. No se ejecuta. Si se restaurara, hacerlo con `ANSI_QUOTES` o convertir a backticks.
 - **`media.service.ts` (corregido):** su `CREATE TABLE IF NOT EXISTS media` ya fija `COLLATE=utf8mb4_unicode_ci`, igual que `schema.sql` y la migración 003. En un entorno nuevo no hereda `utf8mb4_0900_ai_ci`.
 - **Credenciales de Aiven:** `backend/.env.aiven` está ignorado por Git y solo se carga con `--allow-remote`. Si falta y no hay variables `DB_*` remotas exportadas, el runner aborta con código 2. Host y contraseña se enmascaran en todas las salidas y errores.
+- **SSL con CA propia:** si el handshake falla con `self-signed certificate in certificate chain`, `DB_SSL_CA` permite indicar la ruta al `ca.pem` de Aiven. Solo la usan el runner y `check-schema`; la aplicación mantiene `ssl: {}`. Ruta inexistente → código 2.
 - **Permisos MySQL del runner:** `SELECT` (`information_schema` y duplicados), `ALTER` (columnas y ENUM), `CREATE` (`schema_migrations` y `media`), `INDEX` (`uq_orders_stripe_session`) e `INSERT` (registro de migraciones). `check-schema` solo necesita `SELECT`.
 - **WARN/INFO de `check-schema`:** `WARN` no bloquea (código 0) y `INFO` nunca bloquea. El `WARN` de collations en MariaDB corresponde a columnas `JSON` que allí son `longtext utf8mb4_bin`; en MySQL 8.4 `JSON` no tiene collation. Si el aviso nombra la tabla `media`, hay que decidir si aplicar la 005. El `INFO schema_migrations: no existe` solo indica que el runner todavía no ha aplicado nada.
 - **Credencial local en `schema.sql`:** el bloque `CREATE USER` contiene una password de ejemplo local, preexistente. No es una credencial de producción y no se ha tocado. Para tests se elimina del SQL generado.
@@ -454,7 +455,9 @@ En esta fecha se comprobó el repositorio y el entorno local:
 - `backend/.env.aiven` **no existe** (tampoco hay copia en Escritorio, Descargas, Documentos, OneDrive ni en el directorio temporal).
 - `backend/.env` apunta a la base local (`DB_HOST` local, `DB_SSL=DISABLED`) y no se ha usado contra Aiven.
 - `.gitignore` ya incluye `.env.aiven` y `.env.aiven.*`; `git check-ignore -v backend/.env.aiven` devuelve código 0.
-- No se ha ejecutado ninguna conexión, migración ni consulta contra Aiven.
+- `backend/.env.aiven` contiene `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` y `DB_SSL=REQUIRED` (no se ha impreso su contenido).
+- Primer intento de `check-schema --allow-remote`: `ERROR de conexion/consulta: HANDSHAKE_SSL_ERROR self-signed certificate in certificate chain` (exit 1). Se añadió `DB_SSL_CA` opcional para el runner y `check-schema`; queda pendiente indicar la ruta al `ca.pem` de Aiven.
+- No se ha ejecutado ninguna migración ni consulta de escritura contra Aiven.
 - No se ha aplicado la 005 ni se ha tocado `idx_orders_stripe_session`.
 - No se ha modificado ningún dato.
 
