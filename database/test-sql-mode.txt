@@ -1,0 +1,5 @@
+# Aproximación al sql_mode de Aiven MySQL 8.4.13.
+# Aiven tiene activos, entre otros, REAL_AS_FLOAT, PIPES_AS_CONCAT y ANSI_QUOTES.
+# Sustituir esta lista por el valor completo cuando se conozca.
+# Una sola línea, sin espacios.
+REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION

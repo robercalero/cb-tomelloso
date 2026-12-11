@@ -18,7 +18,9 @@ if (!testDb.endsWith('_test')) {
 
 process.env.NODE_ENV = 'test';
 process.env.DB_NAME = testDb;
-process.env.DB_SYNC = 'true';
+// Fase B del plan MySQL: con E2E_PRESERVE_SCHEMA=true se conserva el
+// esquema creado desde schema.sql + migraciones y NO se sincroniza.
+process.env.DB_SYNC = process.env.E2E_PRESERVE_SCHEMA === 'true' ? 'false' : 'true';
 process.env.DB_LOGGING = 'false';
 process.env.SEED_ENABLED = 'false';
 process.env.THROTTLE_DISABLED = 'true';

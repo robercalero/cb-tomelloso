@@ -24,6 +24,14 @@ export default async function globalSetup(): Promise<void> {
   });
 
   try {
+    if (process.env.E2E_PRESERVE_SCHEMA === 'true') {
+      // Fase B del plan MySQL: conservar el esquema creado desde
+      // database/schema.sql y las migraciones. Solo se crea si no existe.
+      await connection.query(
+        `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+      );
+      return;
+    }
     await connection.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
     await connection.query(
       `CREATE DATABASE \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
