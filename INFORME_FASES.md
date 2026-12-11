@@ -414,7 +414,7 @@ node database/check-schema.js --allow-remote
 - **Dump obsoleto:** `database/backups/dump_completo_2026-06-09_OBSOLETO.sql` usa identificadores con comillas dobles. No se ejecuta. Si se restaurara, hacerlo con `ANSI_QUOTES` o convertir a backticks.
 - **`media.service.ts` (corregido):** su `CREATE TABLE IF NOT EXISTS media` ya fija `COLLATE=utf8mb4_unicode_ci`, igual que `schema.sql` y la migración 003. En un entorno nuevo no hereda `utf8mb4_0900_ai_ci`.
 - **Credenciales de Aiven:** `backend/.env.aiven` está ignorado por Git y solo se carga con `--allow-remote`. Si falta y no hay variables `DB_*` remotas exportadas, el runner aborta con código 2. Host y contraseña se enmascaran en todas las salidas y errores.
-- **SSL con CA propia:** si el handshake falla con `self-signed certificate in certificate chain`, `DB_SSL_CA` permite indicar la ruta al `ca.pem` de Aiven. Solo la usan el runner y `check-schema`; la aplicación mantiene `ssl: {}`. Ruta inexistente → código 2.
+- **SSL con CA propia:** si el handshake falla con `self-signed certificate in certificate chain`, `DB_SSL_CA` permite indicar la ruta al `ca.pem` de Aiven. La ruta relativa se resuelve desde `backend/`: `DB_SSL_CA=certs/aiven-ca.pem` (no `backend/certs/...`). Solo la usan el runner y `check-schema`; la aplicación mantiene `ssl: {}`. Ruta inexistente → código 2.
 - **Permisos MySQL del runner:** `SELECT` (`information_schema` y duplicados), `ALTER` (columnas y ENUM), `CREATE` (`schema_migrations` y `media`), `INDEX` (`uq_orders_stripe_session`) e `INSERT` (registro de migraciones). `check-schema` solo necesita `SELECT`.
 - **WARN/INFO de `check-schema`:** `WARN` no bloquea (código 0) y `INFO` nunca bloquea. El `WARN` de collations en MariaDB corresponde a columnas `JSON` que allí son `longtext utf8mb4_bin`; en MySQL 8.4 `JSON` no tiene collation. Si el aviso nombra la tabla `media`, hay que decidir si aplicar la 005. El `INFO schema_migrations: no existe` solo indica que el runner todavía no ha aplicado nada.
 - **Credencial local en `schema.sql`:** el bloque `CREATE USER` contiene una password de ejemplo local, preexistente. No es una credencial de producción y no se ha tocado. Para tests se elimina del SQL generado.
@@ -441,6 +441,7 @@ node database/check-schema.js --allow-remote
 
 - Rama: `chore/audit-hardening`.
 - Commits de la Fase 2B: `863b7b7`, `98d112b`, `3bf8f55`, `2aae16a`.
+- Preparación de Aiven: `2730433` (COLLATE de `media`), `52c9bda` (credenciales aisladas y enmascaradas), `b707a1e` (`DB_SSL_CA`).
 - Sin push y sin deploy.
 - `git status` limpio tras el commit de este informe.
 
@@ -448,19 +449,48 @@ node database/check-schema.js --allow-remote
 
 ## 11. Ejecución en Aiven (2026-12-11)
 
-Estado: **NO INICIADA — bloqueada por credenciales**.
+### 11.1 Paso 1 — solo lectura (completado)
 
-En esta fecha se comprobó el repositorio y el entorno local:
+- `backend/.env.aiven` existe con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=REQUIRED` y `DB_SSL_CA` (no se ha impreso su contenido).
+- `backend/.env.aiven` y `backend/certs/` están ignorados por Git; no hay credenciales ni certificados versionados ni en el historial.
+- La ruta absoluta de `DB_SSL_CA` y la relativa `certs/aiven-ca.pem` (resuelta desde `backend/`) apuntan al mismo certificado (mismo SHA-256). El ejemplo correcto es `DB_SSL_CA=certs/aiven-ca.pem`, no `backend/certs/aiven-ca.pem`.
+- No se ha ejecutado ninguna migración ni escritura. No se ha tocado la 005 ni `idx_orders_stripe_session`.
 
-- `backend/.env.aiven` **no existe** (tampoco hay copia en Escritorio, Descargas, Documentos, OneDrive ni en el directorio temporal).
-- `backend/.env` apunta a la base local (`DB_HOST` local, `DB_SSL=DISABLED`) y no se ha usado contra Aiven.
-- `.gitignore` ya incluye `.env.aiven` y `.env.aiven.*`; `git check-ignore -v backend/.env.aiven` devuelve código 0.
-- `backend/.env.aiven` contiene `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` y `DB_SSL=REQUIRED` (no se ha impreso su contenido).
-- Primer intento de `check-schema --allow-remote`: `ERROR de conexion/consulta: HANDSHAKE_SSL_ERROR self-signed certificate in certificate chain` (exit 1). Se añadió `DB_SSL_CA` opcional para el runner y `check-schema`; queda pendiente indicar la ruta al `ca.pem` de Aiven.
-- No se ha ejecutado ninguna migración ni consulta de escritura contra Aiven.
-- No se ha aplicado la 005 ni se ha tocado `idx_orders_stripe_session`.
-- No se ha modificado ningún dato.
+Resultado de `check-schema --allow-remote` (exit 1 por los `FAIL` esperados):
 
-Para desbloquear el Paso 1 basta con crear `backend/.env.aiven` con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME` y `DB_SSL=REQUIRED`. El runner y `check-schema` lo cargan únicamente al pasar `--allow-remote` y enmascaran host y contraseña.
+```text
+[FAIL] matches.is_active: FALTA
+[FAIL] contact_messages.is_active: FALTA
+[PASS] orders.tracking_number: existe (varchar(100))
+[FAIL] orders.uq_orders_stripe_session: FALTA el indice unico
+[INFO] orders.idx_orders_stripe_session: existe el indice no unico
+[PASS] media: existe (collation utf8mb4_0900_ai_ci)
+[PASS] teams.category: contiene Junior U19
+[FAIL] members.member_type: faltan infantil, protector
+[PASS] orders.stripe_session_id duplicados: ninguno
+[WARN] collations: media y media.filename/mimeType en utf8mb4_0900_ai_ci; news.media en utf8mb4_bin (JSON de MariaDB)
+[INFO] schema_migrations: no existe
+Resumen: 4 PASS, 4 FAIL, 1 WARN, 2 INFO
+```
 
-Orden previsto, sin cambios: **backup → `check-schema` → `--dry-run` → parada y revisión → `--apply` 002/003/004 → `check-schema` → segundo `--apply` (0 aplicadas) → despliegue**. La 005 queda fuera.
+- **002 no modifica nada:** `teams.category` ya contiene `Junior U19`; el dry-run la ejecutará como no-op y la registrará.
+- **003 pendiente:** añadirá `matches.is_active`, `contact_messages.is_active` y `uq_orders_stripe_session`; `tracking_number` ya existe; no elimina el índice no único.
+- **004 pendiente:** añadirá `infantil` y `protector` a `members.member_type`.
+- **005 pendiente de decisión:** `media` está en `utf8mb4_0900_ai_ci`, no en `utf8mb4_unicode_ci`. No se aplica.
+- **Duplicados de Stripe:** consulta ejecutada, resultado `[]`.
+- **Servidor:** MySQL `8.4.13`, `time_zone=SYSTEM`, `collation_server=utf8mb4_0900_ai_ci`.
+- **`sql_mode` completo:** `REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY,ANSI,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION`.
+
+### 11.2 Conexión del backend en producción (análisis, sin cambios)
+
+`backend/src/database/database.module.ts:22` usa `ssl: DB_SSL === 'REQUIRED' ? {} : false`. Con `{}`:
+
+- mysql2 guarda el objeto SSL y, si `rejectUnauthorized` no es exactamente `false`, lo fuerza a `true` (`backend/node_modules/mysql2/lib/connection_config.js:162-165,194-195`).
+- El contexto TLS se crea con `Tls.createSecureContext({})` (`lib/tls_secure_context.js:20-25,50`) y la conexión con `rejectUnauthorized`/`requestCert` verdaderos (`lib/base/connection.js:415-447`).
+- Sin `ca`, Node usa **solo su almacén de raíces públicas**. La cadena de Aiven está firmada por la CA propia de Aiven (de ahí `self-signed certificate in certificate chain`), así que `ssl: {}` **valida el certificado, pero no puede validar esa CA**. En este equipo falla con el mismo error.
+- Si Render no define `NODE_EXTRA_CA_CERTS` ni otra CA, producción fallaría igual al conectar. No se puede verificar el entorno de Render desde aquí; conviene revisar sus logs por `HANDSHAKE_SSL_ERROR`.
+- `ssl: {}` **no** equivale a “sin verificación”: es más estricto que `rejectUnauthorized: false`. La corrección no es desactivar la validación.
+
+Propuesta (no aplicada): aceptar `DB_SSL_CA` también en el backend, con el mismo criterio que el runner (ruta o PEM en línea), y en Render cargarla como variable o Secret File. Alternativa sin código: `NODE_EXTRA_CA_CERTS` apuntando al `ca.pem` subido como Secret File. Pendiente de decisión.
+
+Orden previsto, sin cambios: **backup → `check-schema` → `--dry-run` → parada y revisión → `--apply` 003/004 → `check-schema` → segundo `--apply` (0 aplicadas) → despliegue**. La 005 queda fuera.

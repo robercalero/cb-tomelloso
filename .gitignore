@@ -55,6 +55,9 @@ Thumbs.db
 !.env.example
 !backend/.env.example
 
+# Certificados locales (CA de Aiven): nunca versionar
+backend/certs/
+
 # Log files
 *.err
 *.log
