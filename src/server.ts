@@ -20,21 +20,28 @@ const angularApp = new AngularNodeAppEngine({
   trustProxyHeaders: ['x-forwarded-host', 'x-forwarded-proto'],
 });
 
+// Los orígenes locales solo se permiten fuera de producción. Render define
+// RENDER=true automáticamente, así que el despliegue queda cubierto aunque
+// NODE_ENV no llegue definido en el servicio de frontend.
+const isProduction = process.env['NODE_ENV'] === 'production' || !!process.env['RENDER'];
+const localDevSources = isProduction ? [] : ['http://localhost:*', 'http://127.0.0.1:*'];
+
 app.use(compression());
 
 app.use(
   helmet({
     crossOriginEmbedderPolicy: false,
+    // Mismo criterio que el backend: HSTS de un año sin preload.
+    strictTransportSecurity: { maxAge: 31536000, includeSubDomains: true },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http://localhost:*', 'http://127.0.0.1:*'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:', ...localDevSources],
         connectSrc: [
           "'self'",
-          'http://localhost:*',
-          'http://127.0.0.1:*',
+          ...localDevSources,
           'https://cb-tomelloso-api.onrender.com',
         ],
         fontSrc: ["'self'", 'https:', 'data:'],

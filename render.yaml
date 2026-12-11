@@ -30,6 +30,13 @@ services:
         value: "false"
       - key: DB_LOGGING
         value: "false"
+      # DB_TIMEZONE queda documentada para una futura configuración horaria de
+      # la base de datos. El código actual no la consume; no altera la conexión.
+      - key: DB_TIMEZONE
+        value: "Z"
+      # El proceso Node (fechas, logs) trabaja en UTC como Render.
+      - key: TZ
+        value: UTC
       - key: DB_PASSWORD
         sync: false
       - key: JWT_SECRET
