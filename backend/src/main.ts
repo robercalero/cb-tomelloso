@@ -5,36 +5,26 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import compression from 'compression';
 import { AppModule } from './app.module';
+import { resolveCorsOrigins } from './config/cors';
+import { validateProductionEnv } from './config/validate-env';
 
 async function bootstrap() {
+  // Fail-fast en producción antes de abrir conexiones o aceptar peticiones:
+  // URLs públicas sin localhost y secretos JWT presentes, distintos y largos.
+  validateProductionEnv(process.env);
+
   const app = await NestFactory.create(AppModule, { rawBody: true });
   // Tras el proxy de Render: req.ip/X-Forwarded-For reales (throttle e IP).
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
   const logger = new Logger('Bootstrap');
 
-  // Fail-fast en producción: sin estas, Stripe redirige a localhost y
-  // las imágenes/mails salen con URLs rotas.
-  if (process.env.NODE_ENV === 'production') {
-    for (const key of ['BASE_URL', 'FRONTEND_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET']) {
-      const value = process.env[key] ?? '';
-      if (!value || value.includes('localhost')) {
-        throw new Error(`${key} debe estar configurada en producción (sin localhost)`);
-      }
-    }
-  }
-
   const apiPrefix = process.env.API_PREFIX ?? 'api/v1';
   app.setGlobalPrefix(apiPrefix);
 
   // ── 1. CORS — must be FIRST, before helmet and any other middleware ──
-  const corsOrigins = process.env.CORS_ORIGIN
-    ? process.env.CORS_ORIGIN.split(',').map(o => o.trim())
-    : ['http://localhost:4200'];
-  // AGENTS.md: CORS must always include the production frontend URL
-  const PRODUCTION_ORIGIN = 'https://cb-tomelloso.onrender.com';
-  const allowedOrigins = process.env.NODE_ENV === 'production'
-    ? [...new Set(corsOrigins.filter(o => !o.includes('localhost')).concat(PRODUCTION_ORIGIN))]
-    : [...new Set(corsOrigins.concat(PRODUCTION_ORIGIN))];
+  // `resolveCorsOrigins` añade localhost:4000 solo en desarrollo y elimina
+  // cualquier origen local en producción (ver src/config/cors.ts).
+  const allowedOrigins = resolveCorsOrigins(process.env);
   logger.log(`CORS allowed origins: ${JSON.stringify(allowedOrigins)}`);
   app.enableCors({
     origin: allowedOrigins,
