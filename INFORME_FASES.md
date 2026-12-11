@@ -474,8 +474,8 @@ Resumen: 4 PASS, 4 FAIL, 1 WARN, 2 INFO
 ```
 
 - **002 no modifica nada:** `teams.category` ya contiene `Junior U19`; el dry-run la ejecutará como no-op y la registrará.
-- **003 pendiente:** añadirá `matches.is_active`, `contact_messages.is_active` y `uq_orders_stripe_session`; `tracking_number` ya existe; no elimina el índice no único.
-- **004 pendiente:** añadirá `infantil` y `protector` a `members.member_type`.
+- **003 pendiente en ese momento:** añadirá `matches.is_active`, `contact_messages.is_active` y `uq_orders_stripe_session`; `tracking_number` ya existe; no elimina el índice no único.
+- **004 pendiente en ese momento:** añadirá `infantil` y `protector` a `members.member_type`.
 - **005 pendiente de decisión:** `media` está en `utf8mb4_0900_ai_ci`, no en `utf8mb4_unicode_ci`. No se aplica.
 - **Duplicados de Stripe:** consulta ejecutada, resultado `[]`.
 - **Servidor:** MySQL `8.4.13`, `time_zone=SYSTEM`, `collation_server=utf8mb4_0900_ai_ci`.
@@ -491,6 +491,53 @@ Resumen: 4 PASS, 4 FAIL, 1 WARN, 2 INFO
 - Si Render no define `NODE_EXTRA_CA_CERTS` ni otra CA, producción fallaría igual al conectar. No se puede verificar el entorno de Render desde aquí; conviene revisar sus logs por `HANDSHAKE_SSL_ERROR`.
 - `ssl: {}` **no** equivale a “sin verificación”: es más estricto que `rejectUnauthorized: false`. La corrección no es desactivar la validación.
 
-Propuesta (no aplicada): aceptar `DB_SSL_CA` también en el backend, con el mismo criterio que el runner (ruta o PEM en línea), y en Render cargarla como variable o Secret File. Alternativa sin código: `NODE_EXTRA_CA_CERTS` apuntando al `ca.pem` subido como Secret File. Pendiente de decisión.
+**Decisión (2026-12-11): no se modifica `database.module.ts`.** El responsable confirmó que la conexión SSL de producción funciona (`/api/v1/teams` devuelve datos), por lo que el entorno de Render ya valida la cadena correctamente. Se descarta la propuesta de `DB_SSL_CA` en la aplicación. El soporte `DB_SSL_CA` se mantiene solo en el runner y `check-schema`.
 
-Orden previsto, sin cambios: **backup → `check-schema` → `--dry-run` → parada y revisión → `--apply` 003/004 → `check-schema` → segundo `--apply` (0 aplicadas) → despliegue**. La 005 queda fuera.
+### 11.3 Aplicación de 002, 003 y 004 (completado)
+
+Backup previo verificado: `C:\Backups\cbtomelloso\cbtomelloso_aiven_20261211_140511.sql`, SHA-256 `d8e1b44c24f85eced36cd2341000fb8d67a893ec7307928f87742634548d34f3`, copiado a un segundo sitio por el responsable.
+
+```text
+APLICANDO  002  OK  327 ms  (no-op: Junior U19 ya existía)
+APLICANDO  003  OK  739 ms  (is_active x2, uq_orders_stripe_session, media)
+APLICANDO  004  OK  168 ms  (infantil, protector)
+SKIP       001 (solo local)
+SKIP       005 (opcional)
+Resumen: 3 aplicada(s), 2 omitida(s). APPLY_EXIT=0
+```
+
+`check-schema` posterior (exit 0):
+
+```text
+[PASS] matches.is_active: existe (tinyint(1), default 1)
+[PASS] contact_messages.is_active: existe (tinyint(1), default 1)
+[PASS] orders.tracking_number: existe (varchar(100))
+[PASS] orders.uq_orders_stripe_session: UNIQUE (stripe_session_id) con el nombre esperado
+[PASS] media: existe
+[PASS] teams.category: contiene Junior U19
+[PASS] members.member_type: contiene infantil y protector
+[PASS] orders.stripe_session_id duplicados: ninguno
+[WARN] orders.idx_orders_stripe_session: redundante; retirada opcional no ejecutada
+[WARN] collations: media en utf8mb4_0900_ai_ci; news.media utf8mb4_bin (JSON)
+[INFO] schema_migrations: 002, 003 y 004 por runner
+Resumen: 8 PASS, 0 FAIL, 2 WARN, 1 INFO
+```
+
+Segundo `--apply`: `0 aplicada(s), 5 omitida(s)`.
+
+`schema_migrations`:
+
+```text
+APLICADA 002 (runner, 2026-12-11 13:12:05, checksum OK)
+APLICADA 003 (runner, 2026-12-11 13:12:07, checksum OK)
+APLICADA 004 (runner, 2026-12-11 13:12:08, checksum OK)
+```
+
+La 003 figura aplicada por el runner, no por baseline. Las 17 tablas del backup mantienen exactamente los mismos recuentos; la única tabla nueva es `schema_migrations` (3 filas de control).
+
+```text
+members.member_type = enum('adulto','juvenil','familia','honorario','infantil','protector')
+uq_orders_stripe_session = UNIQUE, BTREE, seq 1, stripe_session_id, Non_unique=0
+```
+
+No se aplicó la 005 y no se tocó `idx_orders_stripe_session`. No hubo `INSERT`/`UPDATE`/`DELETE`/`DROP` sobre datos.

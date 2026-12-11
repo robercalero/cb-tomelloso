@@ -124,9 +124,9 @@ El flujo local sigue leyendo `backend/.env`. Las credenciales de producción **n
 | Archivo | Descripción | Estado en Aiven |
 |---|---|---|
 | `001_create_admin_user.sql` | Admin inicial local con hash placeholder. **No aplicar en Aiven.** | Solo local |
-| `002_add_junior_u19_category.sql` | Añade `Junior U19` al ENUM `teams.category` conservando el resto. Idempotente. | **Pendiente / sin confirmar** |
-| `003_add_soft_delete_and_media.sql` | Añade `is_active` en `matches` y `contact_messages`, `tracking_number` si falta, `uq_orders_stripe_session` si no hay duplicados y tabla `media`. Idempotente y compatible con MySQL 8.4. | **Parcial**: `tracking_number` y `media` existen; faltan `is_active` y el índice único |
-| `004_add_member_types.sql` | Añade `infantil` y `protector` al ENUM `members.member_type` conservando el resto. Idempotente. | **Pendiente** |
+| `002_add_junior_u19_category.sql` | Añade `Junior U19` al ENUM `teams.category` conservando el resto. Idempotente. | **Aplicada** el 2026-12-11 (no-op: el valor ya existía) |
+| `003_add_soft_delete_and_media.sql` | Añade `is_active` en `matches` y `contact_messages`, `tracking_number` si falta, `uq_orders_stripe_session` si no hay duplicados y tabla `media`. Idempotente y compatible con MySQL 8.4. | **Aplicada por el runner** el 2026-12-11 |
+| `004_add_member_types.sql` | Añade `infantil` y `protector` al ENUM `members.member_type` conservando el resto. Idempotente. | **Aplicada** el 2026-12-11 |
 | `005_convert_media_collation.sql` | **Opcional.** Convierte `media` a `utf8mb4_unicode_ci` solo si procede. Down en `005_convert_media_collation.down.sql`. | **Propuesta, no aplicar sin revisar** |
 
 ### 002 — Junior U19
@@ -141,9 +141,9 @@ node database/check-schema.js --allow-remote
 
 Debe mostrar `[PASS] teams.category: contiene Junior U19`.
 
-### 003 — Parcial en Aiven
+### 003 — Aplicada en Aiven (2026-12-11)
 
-La versión anterior usaba `ADD COLUMN IF NOT EXISTS`, sintaxis que **MySQL 8.4 no admite**. La versión actual:
+Aplicada con el runner (739 ms). La versión anterior usaba `ADD COLUMN IF NOT EXISTS`, sintaxis que **MySQL 8.4 no admite**. La versión actual:
 
 - Comprueba cada columna en `information_schema` y ejecuta `ALTER TABLE ... ADD COLUMN` solo si falta.
 - No usa `IF NOT EXISTS` en `ALTER TABLE`.
@@ -160,9 +160,9 @@ Antes de ejecutarlo, comprueba con `SHOW INDEX FROM orders;`. No se ejecuta auto
 
 > **Ventana de ejecución:** el `ALTER TABLE ... ADD UNIQUE` bloquea la tabla mientras construye el índice. Ejecuta la migración con la tienda en mantenimiento o con poco tráfico. Si entre el preflight y el `ALTER` se inserta un duplicado, MySQL rechaza el índice y el runner **no marca** 003 como aplicada; resuelve el duplicado y repite. El índice único permite varios `NULL` (pedidos sin sesión de Stripe), que es el comportamiento deseado.
 
-### 004 — Tipos de socio
+### 004 — Tipos de socio (aplicada)
 
-El script lee el ENUM actual y añade solo los valores que falten (`infantil`, `protector`), conservando el resto y el `DEFAULT`. Es seguro ejecutarlo dos veces.
+Aplicada con el runner (168 ms) el 2026-12-11. El script lee el ENUM actual y añade solo los valores que falten (`infantil`, `protector`), conservando el resto y el `DEFAULT`. Es seguro ejecutarlo dos veces.
 
 Verificación:
 
@@ -184,9 +184,104 @@ node database/migrate.js --apply --allow-remote --include-optional
 
 El `down` revierte a `utf8mb4_0900_ai_ci` (default de MySQL 8.4). Si la collation original era otra, ajústalo antes de ejecutarlo. El `down` no es válido en MariaDB.
 
+## Reversión manual (documentada, NO ejecutada)
+
+Solo para revertir 003/004 sin restaurar el backup completo. Si hay duda, restaura el dump: es la vía segura.
+
+> **Advertencia:** revertir el esquema mientras el código nuevo sigue desplegado rompe `/matches`, `/contact` y la edición de socios con `infantil`/`protector`. Revisa también `schema_migrations`.
+
+### SQL inverso de 003
+
+```sql
+-- 003 creó en Aiven solo estas tres cosas. NO elimines tracking_number ni media:
+-- ya existían antes de 003.
+ALTER TABLE `matches` DROP COLUMN `is_active`;
+ALTER TABLE `contact_messages` DROP COLUMN `is_active`;
+ALTER TABLE `orders` DROP INDEX `uq_orders_stripe_session`;
+```
+
+- No se toca `idx_orders_stripe_session`.
+- Si quieres que el runner vuelva a aplicar 003, elimina su fila de control:
+
+```sql
+DELETE FROM `schema_migrations` WHERE `version` = '003';
+```
+
+### SQL inverso de 004
+
+Primero comprueba si hay socios con los valores nuevos:
+
+```sql
+SELECT COUNT(*) AS nuevos
+FROM `members`
+WHERE `member_type` IN ('infantil', 'protector');
+```
+
+Si el resultado es `0`, puedes revertir el ENUM:
+
+```sql
+ALTER TABLE `members`
+  MODIFY COLUMN `member_type`
+    ENUM('adulto','juvenil','familia','honorario')
+    COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'adulto';
+```
+
+Si hay filas con `infantil` o `protector`, el `ALTER` fallará o truncará datos en modo estricto. Decide antes con el club; por ejemplo, reasignarlas (esto **pierde** la información del tipo nuevo):
+
+```sql
+-- Solo con confirmación expresa del club:
+UPDATE `members`
+SET `member_type` = 'adulto'
+WHERE `member_type` IN ('infantil', 'protector');
+```
+
+Después, si vas a reaplicar 004 con el runner:
+
+```sql
+DELETE FROM `schema_migrations` WHERE `version` = '004';
+```
+
+No se documenta inverso de 002: fue un no-op y quitar `Junior U19` podría romper equipos que ya lo usen.
+
+## Restauración del backup
+
+Backup verificado el 2026-12-11 (43,31 MiB, SHA-256 `d8e1b44c24f85eced36cd2341000fb8d67a893ec7307928f87742634548d34f3`), tomado **antes** de aplicar 002/003/004. Restaurarlo devuelve el esquema previo a esas migraciones.
+
+1. Comprueba el SHA-256 y que existe una copia en un segundo sitio.
+2. Haz un backup nuevo del estado actual antes de restaurar.
+3. Pon la aplicación en mantenimiento.
+4. Importa con un cliente MySQL 8.x y SSL con CA (no uses el dump adaptado a MariaDB):
+
+```powershell
+$env:MYSQL_PWD = '<password>'
+Start-Process -FilePath 'C:\Program Files\MySQL\MySQL Workbench 8.0 CE\mysql.exe' `
+  -ArgumentList '--host=<DB_HOST>','--port=<DB_PORT>','--user=<DB_USER>',`
+                '--ssl-mode=VERIFY_IDENTITY','--ssl-ca=<ruta>\aiven-ca.pem',`
+                '--default-character-set=utf8mb4','cbtomelloso' `
+  -RedirectStandardInput 'C:\Backups\cbtomelloso\cbtomelloso_aiven_20261211_140511.sql' `
+  -NoNewWindow -Wait
+Remove-Item Env:MYSQL_PWD
+```
+
+`Start-Process` es necesario porque PowerShell no acepta el operador `<` de redirección de entrada.
+
+- El dump incluye `DROP TABLE IF EXISTS` de las 17 tablas y `SET FOREIGN_KEY_CHECKS=0`; es **destructivo** sobre esas tablas.
+- No incluye `CREATE DATABASE` ni `USE`, por eso se indica `cbtomelloso` como argumento.
+- `schema_migrations` no estaba en el backup. Tras restaurar, el runner la recreará:
+  1. `npm run db:status -- --allow-remote`
+  2. `npm run db:migrate -- --allow-remote` (reaplica 002-004; 001 se omite en remoto; 005 sigue opcional)
+  3. `npm run db:check -- --allow-remote`
+- Verifica recuentos y prueba `/matches`, `/contact`, tienda y login antes de quitar el mantenimiento.
+
 ## `sql_mode` de Aiven
 
-Aiven tiene activos, entre otros, `REAL_AS_FLOAT`, `PIPES_AS_CONCAT` y `ANSI_QUOTES`. Consecuencias:
+Valor completo confirmado el 2026-12-11:
+
+```text
+REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY,ANSI,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+```
+
+Consecuencias:
 
 - Las cadenas SQL deben usar **comillas simples**.
 - Los identificadores deben usar **backticks**.

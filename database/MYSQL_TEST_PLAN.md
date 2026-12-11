@@ -30,7 +30,7 @@ El contenedor usa:
 
 - `utf8mb4` / `utf8mb4_0900_ai_ci` (igual que `collation_server` de Aiven).
 - `TZ=UTC` y `--default-time-zone=+00:00`.
-- `--sql-mode` con la aproximación documentada en `database/test-sql-mode.txt`.
+- `--sql-mode` con el valor exacto de Aiven documentado en `database/test-sql-mode.txt`.
 - Datos efímeros en `tmpfs`.
 
 ## Variables para los tests
@@ -103,10 +103,10 @@ Resultado esperado: 0 aplicadas, todas omitidas, sin errores.
 
 ## sql_mode
 
-Aproximación actual (hasta tener el valor completo de Aiven):
+Valor completo de Aiven, confirmado el 2026-12-11:
 
 ```text
-REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY,ANSI,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
 ```
 
 Se pasa al contenedor con `MYSQL_SQL_MODE`:
@@ -116,7 +116,7 @@ $env:MYSQL_SQL_MODE=(Get-Content database/test-sql-mode.txt | Select-Object -Fir
 docker compose -f database/docker-compose.test.yml up -d --force-recreate --wait
 ```
 
-Cuando se conozca el `sql_mode` completo de Aiven, sustituir la línea de `database/test-sql-mode.txt` y recrear el contenedor.
+`docker-compose.test.yml` ya usa este valor por defecto. La variable `MYSQL_SQL_MODE` sigue permitiendo sobreescribirlo para pruebas puntuales.
 
 ## Collation y zona horaria
 
@@ -145,7 +145,7 @@ Pasos: `npm ci` → Fase A → crear esquema/migraciones → Fase B → `check-s
 ## Riesgos y notas
 
 - Docker no está instalado en el entorno de desarrollo actual; la Fase A/B con MySQL 8.4 no se ha ejecutado aquí.
-- La **Fase B sí se ejecutó en MariaDB 12.3.2** con el flujo real (`schema.sql` + runner + `E2E_PRESERVE_SCHEMA=true` + `DB_SYNC=false`): 17 tablas creadas, migraciones 001-004 aplicadas, `check-schema` con 8 PASS / 0 FAIL y 39/39 e2e. En MySQL 8.4 sigue pendiente.
+- La **Fase B sí se ejecutó en MariaDB 12.3.2** con el flujo real (`schema.sql` + runner + `E2E_PRESERVE_SCHEMA=true` + `DB_SYNC=false`): 17 tablas creadas, migraciones 001-004 aplicadas, `check-schema` con 8 PASS / 0 FAIL / 2 WARN / 1 INFO y 39/39 e2e. En MySQL 8.4 sigue pendiente.
 - MySQL 8.4 es más estricto con fechas y `GROUP BY` que MariaDB 12.3.
 - `global-setup` necesita privilegios para `CREATE DATABASE`; el usuario `root` del contenedor los tiene.
 - El `synchronize` actual ya tiene problemas con `uq_player_dorsal_team` en MariaDB (`test-app.ts:56-63`); la Fase B evita `synchronize` y valida el esquema real.
