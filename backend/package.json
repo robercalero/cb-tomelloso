@@ -21,6 +21,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "routes:admin": "node scripts/list-admin-endpoints.js",
     "db:status": "node ../database/migrate.js --status",
     "db:dry-run": "node ../database/migrate.js --dry-run",
     "db:migrate": "node ../database/migrate.js --apply",
