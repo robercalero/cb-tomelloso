@@ -1141,3 +1141,135 @@ Nota de método de la Fase B: la primera importación de `database/schema.sql` s
 | Tiempos antes/después | **VERIFICADO** en local | sin regresión; Render pendiente |
 
 Pendientes que no se tocan aquí: MySQL 8.4 (`PENDIENTE EN MYSQL 8.4`), cabeceras/CORS/webhook reales en Render (`PENDIENTE EN PRODUCCIÓN`), rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` por parte del usuario, y cualquier relajación o endurecimiento adicional de CSP (requiere aprobación). Sin push y sin deploy.
+
+---
+
+## 15. Bloques A–E — hardening, rendimiento, dependencias y despliegue (2026-12-12)
+
+Esta sección cierra los cinco bloques solicitados sobre `chore/audit-hardening`. **Sin push, sin deploy y sin cambiar nada en Render.** El Bloque D fue una lectura del panel; el Bloque E deja el procedimiento en `DESPLIEGUE.md`.
+
+### 15.1 Bloque A — correcciones de código
+
+| Commit | Cambio |
+| --- | --- |
+| `f8576b0` | `render.yaml`: `SSR_TIMEOUT` de 30000 a 8000 y nota de `DB_TIMEZONE` opcional |
+| `d04d3b1` | `/tienda`: carga inicial inmediata; `debounce(300)` solo cuando hay texto de búsqueda |
+| `e51a9e4` | `database/restore-backup.js`: restauración independiente de la codificación de PowerShell |
+| `254622a` | `helmet` del frontend alineado a `8.2.0`, la misma versión que el backend |
+
+**`/tienda`:** la política vive en `src/app/features/shop/utils/shop-load-policy.ts` (`SHOP_SEARCH_DEBOUNCE_MS = 300`; `shopFetchDelayMs()` devuelve `0` salvo que `search` no esté vacío). El componente usa `debounce(f => delay > 0 ? timer(delay) : of(0))`. Con el build de producción y el API local, `/tienda` devolvió **12 tarjetas**, **12/12 nombres** de producto y **0 esqueletos** en el HTML SSR, en **0.238 s**. Hay 4 pruebas nuevas de la política.
+
+**Restauración:** `database/restore-backup.js` pasa el dump en binario a `mysql --default-character-set=utf8mb4`, exige sufijo `_test` salvo `--allow-non-test`, rechaza `USE`/`CREATE DATABASE` y no imprime credenciales. Probado con `C:\Backups\cbtomelloso\cbtomelloso_aiven_20261211_140511.sql` en `cbtomelloso_restore_test`: **17 tablas**, ENUM `teams.category` con `Júnior`, `Alevín` y `Benjamín` conservados byte a byte (comprobado en hexadecimal), inserciones de ida y vuelta correctas. La base temporal se eliminó y `cbtomelloso` local no se tocó. El dump no trae filas de equipos con categorías acentuadas; lo que se conserva es la definición ENUM.
+
+**Helmet:** `npm view helmet@8.2.0` confirmó la versión; frontend y backend quedan en `8.2.0`. Tests y build en verde; la CSP no cambió.
+
+### 15.2 Bloque B — rendimiento del bundle
+
+Análisis con `ng build --stats-json` y `esbuild-visualizer` (treemap en `%TEMP%\opencode\bundle-treemap.html`, exit 0).
+
+Cambio aplicado en `6d384b9`: `provideAnimationsAsync()` desde `@angular/platform-browser/animations/async`, de modo que las animaciones de Material salen del bundle inicial y se cargan en un chunk aparte.
+
+| Métrica | Antes | Después |
+| --- | --- | --- |
+| `main` | 600.03 kB | 537.22 kB |
+| Total inicial (raw) | 611.24 kB | 548.43 kB |
+| Total inicial (gzip) | 154.25 kB | 138.79 kB |
+| Chunk de animaciones | dentro del inicial | 67.94 kB en lazy chunk |
+
+El aviso de presupuesto de `main` (500 kB) sigue apareciendo y **no se ha ocultado subiendo el límite**. No queda un recorte de bajo riesgo: el shell inicial incluye la barra de navegación con Material (button/ripple/icon, ≈55 kB).
+
+Durante la comprobación en navegador se detectó un fallo real: `/equipos` se quedaba con el esqueleto tras la hidratación porque el `effect()` no contemplaba que `TransferState` entregara los equipos antes de su primera ejecución. Corregido en `736934a`; con el build de producción, `/equipos` muestra **3 pestañas** y **0 esqueletos**.
+
+Comprobación en las cinco rutas (`/`, `/tienda`, `/equipos`, `/contacto`, `/admin/login`): títulos correctos y **0 errores de consola**. En `/tienda`, la búsqueda escrita `camiseta` disparó una sola petición (`search=camiseta&page=1&limit=12`) y dejó **9 tarjetas**.
+
+### 15.3 Bloque C — dependencias
+
+Auditorías agrupadas por paquete raíz:
+
+| Proyecto | Antes | Después |
+| --- | --- | --- |
+| Frontend | 0 vulnerabilidades | 0 |
+| Backend (todo) | 62 (1 alta, 61 moderadas) | **61 (0 altas, 61 moderadas)** |
+| Backend (solo producción) | 39 moderadas | **40 moderadas, 0 altas** |
+
+Único cambio: override `minimatch@3.1.5 → brace-expansion@1.1.22` en `backend/package.json` (`f8e898a`). La vulnerable alta era `brace-expansion <= 1.1.20`; la 1.1.22 existe y se verificó con `npm view`. No se usó `npm audit fix --force` ni se subió ninguna versión mayor.
+
+Las 61 moderadas restantes son de desarrollo o transitivas y no tienen arreglo sin salto mayor: cadena de `mjml`/`mjml-core` (`cheerio`, `cssnano`, `htmlnano`, `juice`), `jest` y `glob` de `@nestjs/cli`. En producción quedan 40 moderadas de la cadena de `mjml`. `@nestjs-modules/mailer` lo declara como peer opcional y las plantillas reales son `.hbs`, pero eliminarlo queda fuera del alcance de este bloque (solo overrides, sin cambios mayores).
+
+Tras el cambio: backend **8 suites / 31 tests** exit 0; frontend **16 archivos / 75 tests** exit 0; e2e con `synchronize` **7/49** exit 0; fase B **7/49** exit 0; builds de backend y frontend exit 0.
+
+### 15.4 Bloque D — revisión read-only de Render
+
+Se inició sesión en el panel (acción del usuario) y se leyó sin modificar nada. Resultado completo en `DESPLIEGUE.md`, sección 7. Resumen:
+
+| Comprobación | Backend | Frontend |
+| --- | --- | --- |
+| Rama / Auto-Deploy | `master` / On Commit | `master` / On Commit |
+| Plan / estado | Free / Live | Free / Live |
+| Health Check Path | `/api/v1/news` (render.yaml: `/api/v1/health`) — **REVISAR** | vacío (render.yaml: `/api/health`) — **REVISAR** |
+| Build Command | `npm install --include=dev && npm run build` (render.yaml: `npm ci && npm run build`) | `npm install; npm run build` (render.yaml: `npm ci && npm run build`) |
+| Start Command | `npm run start:prod` → `node dist/main` | `npm run start` → `node dist/.../server.mjs` |
+| Variables del backend | coinciden las declaradas; **faltan** `MAIL_*`, `ADMIN_EMAIL`, `MEDIA_PROXY_ALLOWED_DOMAINS`, `NODE_VERSION`, `TZ`, `DB_TIMEZONE` | — |
+| Variables del frontend | — | **ninguna**; `SSR_TIMEOUT` y `NODE_VERSION` no están definidas (el código aplica 8000) |
+| JWT | ambos presentes, 128 y 128 caracteres, distintos | — |
+| Stripe | `STRIPE_SECRET_KEY` con prefijo `sk_test_`; webhook `whsec_` | — |
+| Base de datos | `DB_SSL=REQUIRED`, `DB_SYNC=false`, host/puerto/nombre/usuario coinciden | — |
+| Logs | arranque 12:22:51 correcto, `DatabaseModule` 704 ms, sin SSL/JWT; aviso `acquireTimeout` del build antiguo | — |
+| `/health` | 200 en 32.653 s (frío), `database: ok` | 200 en 13.611 s (frío) |
+| `/teams` | 200 en 0.219 s | — |
+
+Conclusión del Bloque D: los dos servicios están vivos y responden, pero **`render.yaml` no es la fuente de verdad del panel**. Antes de un despliegue hay que decidir si se sincroniza el panel con el archivo o al revés. Los puntos que requieren acción son el health check del backend, el health check vacío del frontend, las variables de correo ausentes, `NODE_VERSION`/`SSR_TIMEOUT` sin declarar y la clave de Stripe en modo test.
+
+### 15.5 Bloque E — documentación de despliegue
+
+Creado `DESPLIEGUE.md` con: checklist previo, tabla de variables (solo nombres y tipos), requisitos JWT, `SSR_TIMEOUT`, orden backend → health → frontend, rollback en Render, smoke test, revisión de logs y navegador, ping externo cada 10 minutos, divergencias del panel y pendientes sin verificar.
+
+### 15.6 Verificación literal de los bloques A–E
+
+```text
+FRONT_TEST_EXIT=0     Test Files: 16 passed (16) — Tests: 75 passed (75)
+FRONT_BUILD_EXIT=0    Initial total 548.43 kB / 138.79 kB; WARNING main 537.22 kB > 500 kB (preexistente)
+BACK_TEST_EXIT=0      Test Suites: 8 passed, 8 total — Tests: 31 passed, 31 total
+BACK_BUILD_EXIT=0
+E2E_SYNC_EXIT=0       Test Suites: 7 passed, 7 total — Tests: 49 passed, 49 total
+PHASEB_MIGRATE_EXIT=0 Resumen: 4 aplicada(s), 1 omitida(s)
+PHASEB_CHECK_EXIT=0   Resumen: 8 PASS, 0 FAIL, 2 WARN, 1 INFO
+E2E_PHASEB_EXIT=0     Test Suites: 7 passed, 7 total — Tests: 49 passed, 49 total
+
+FRONT_AUDIT=0         vulnerabilities: 0
+BACK_AUDIT_ANTES=1    vulnerabilities: 62 (1 high, 61 moderate)
+BACK_AUDIT_DESPUES=1  vulnerabilities: 61 (0 high, 61 moderate)
+BACK_AUDIT_PROD=1     vulnerabilities: 40 (0 high, 40 moderate)
+
+RESTORE_TEST_TABLES=17
+RESTORE_ENUM_OK=Júnior,Alevín,Benjamín (hex byte a byte)
+RESTORE_TEMP_DB=dropped; cbtomelloso local intacta
+
+TIENDA_SSR_CARDS=12/12 nombres; 0 esqueletos; 0.238 s
+EQUIPOS_AFTER_HYDRATION=3 pestañas; 0 esqueletos
+BROWSER_5_RUTAS=0 errores de consola
+
+RENDER_API_HEALTH=200 32653 ms (frío) database=ok
+RENDER_API_TEAMS=200 219 ms
+RENDER_WEB_HEALTH=200 13611 ms (frío)
+RENDER_JWT=128/128, distintos; STRIPE=sk_test_; WEBHOOK=whsec_
+```
+
+### 15.7 Clasificación por bloque
+
+| Punto | Clasificación | Nota |
+| --- | --- | --- |
+| A1 `SSR_TIMEOUT` 8000 | **VERIFICADO** | `render.yaml`; el panel aún no lo tiene, el código usa 8000 por defecto |
+| A2 `/tienda` sin debounce inicial | **VERIFICADO** | 12/12 productos en SSR; prueba de política 4/4 |
+| A3 restauración UTF-8 | **VERIFICADO EN MARIADB** | 17 tablas y ENUM correctos; MySQL 8.4 pendiente |
+| A4 Helmet 8.2.0 | **VERIFICADO** | tests 75/75 y build en verde |
+| B bundle | **VERIFICADO** | inicial 611.24 → 548.43 kB raw; presupuesto no ocultado |
+| B regresión `/equipos` | **VERIFICADO** | 0 esqueletos tras hidratación |
+| C vulnerabilidad alta | **VERIFICADO** | 1 → 0 altas; 61 moderadas restantes documentadas |
+| D panel de Render | **VERIFICADO** (lectura) | divergencias y acciones en `DESPLIEGUE.md` |
+| D cabeceras/CORS/webhook reales | **PENDIENTE EN PRODUCCIÓN** | solo se leyó el panel, no se probó tráfico real |
+| E `DESPLIEGUE.md` | **VERIFICADO** | procedimiento y divergencias documentados |
+| Migraciones en MySQL 8.4 | **PENDIENTE EN MYSQL 8.4** | sin Docker en este equipo |
+| Stripe/SMTP/Instagram reales | **PENDIENTE EN PRODUCCIÓN** | Stripe está en `sk_test_` y faltan `MAIL_*` |
+
+Sin push y sin deploy. Los bloques F–I quedan a la espera de las frases expresas acordadas.
