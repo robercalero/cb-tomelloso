@@ -2,14 +2,15 @@ import { ChangeDetectionStrategy, Component, PLATFORM_ID, inject, signal, comput
 import { isPlatformBrowser } from '@angular/common';
 import { Router, ActivatedRoute } from '@angular/router';
 import { toSignal, toObservable } from '@angular/core/rxjs-interop';
-import { of } from 'rxjs';
-import { switchMap, debounceTime, tap, catchError } from 'rxjs/operators';
+import { of, timer } from 'rxjs';
+import { switchMap, debounce, tap, catchError } from 'rxjs/operators';
 import { Title, Meta } from '@angular/platform-browser';
 import { ShopService } from '../../../../core/services/shop.service';
 import { ProductCardComponent } from '../../../../shared/components/product-card/product-card.component';
 import { Product } from '../../../../models/shop.model';
 import { CartStore } from '../../../../core/services/cart.store';
 import { environment } from '../../../../../environments/environment';
+import { shopFetchDelayMs } from '../../utils/shop-load-policy';
 
 @Component({
   selector: 'app-shop-home',
@@ -188,7 +189,12 @@ export class ShopHomeComponent {
 
   private readonly response = toSignal(
     toObservable(this.filters).pipe(
-      debounceTime(300),
+      // Carga inicial y filtros de categoría/página: inmediatos para que el
+      // SSR incluya los productos. Solo la búsqueda escrita espera 300 ms.
+      debounce(f => {
+        const delay = shopFetchDelayMs(f);
+        return delay > 0 ? timer(delay) : of(0);
+      }),
       tap(() => this.isLoading.set(true)),
       switchMap(f => this.shopService.getProducts(f).pipe(
         tap(() => this.isLoading.set(false)),
