@@ -444,6 +444,7 @@ node database/check-schema.js --allow-remote
 - Preparación de Aiven: `2730433` (COLLATE de `media`), `52c9bda` (credenciales aisladas y enmascaradas), `b707a1e` (`DB_SSL_CA`).
 - Cierre de Aiven y documentación: `96c8305`.
 - Commits de la Fase 3: `51b5999`, `5be70d7`, `9881e06`, `de6e61e`, `ae8fca6` y el commit de este informe.
+- Cierre de la Fase 3 y Fase 4: `40a5ce7` (galería), `24cc59f` (timeout SSR), `0ae0ddb` (`DB_TIMEZONE`) y el commit de este informe.
 - Sin push y sin deploy.
 - `git status` limpio tras el commit de este informe.
 
@@ -548,7 +549,7 @@ No se aplicó la 005 y no se tocó `idx_orders_stripe_session`. No hubo `INSERT`
 
 ## 12. Fase 3 — Correcciones pequeñas y seguras (2026-12-11)
 
-Alcance: CORS, autorización, `render.yaml`, cabeceras, webhook de Stripe, rate limiting, secretos JWT y smoke test. Sin push, sin deploy y sin iniciar la Fase 4. No se ha vuelto a conectar a Aiven y no se ha tocado `database.module.ts`.
+Alcance: CORS, autorización, `render.yaml`, cabeceras, webhook de Stripe, rate limiting, secretos JWT y smoke test. Sin push, sin deploy y sin iniciar la Fase 4. No se ha vuelto a conectar a Aiven y no se ha tocado `database.module.ts`. (Estado histórico de la Fase 3; el cierre y la Fase 4 están en las secciones 13 y 14.)
 
 ### 12.1 Commits de la fase
 
@@ -667,7 +668,7 @@ VARS_PROHIBIDAS=(ninguna)
 
 - Los 7 secretos usan `sync: false` y **ninguno tiene `value`**.
 - No hay variables de Aiven ni de certificados (`DB_SSL_CA`, `*_CERT`, `AIVEN`, `CA_CERT`).
-- Se documentan dos variables no secretas de la Fase 2B: `DB_TIMEZONE="Z"` y `TZ=UTC`. **`DB_TIMEZONE` no la consume el código actual**; queda documentada para una futura configuración horaria y no altera la conexión. `TZ=UTC` fija el proceso Node en UTC, igual que Render.
+- Se documentan dos variables no secretas de la Fase 2B: `DB_TIMEZONE="Z"` y `TZ=UTC`. **`DB_TIMEZONE` no la consumía el código en ese momento**; desde `0ae0ddb` es opcional y solo se pasa a TypeORM si está definida (sección 13.3). `TZ=UTC` fija el proceso Node en UTC, igual que Render.
 - `DB_SYNC=false`, `DB_SSL=REQUIRED` y el resto de valores públicos permanecen sin cambios.
 
 **Clasificación: VERIFICADO** (auditoría estática del archivo). La aplicación efectiva de las variables en Render queda **PENDIENTE EN PRODUCCIÓN**.
@@ -847,9 +848,296 @@ Motor local: MariaDB 12.3.2. La ejecución en MySQL 8.4.13 sigue **PENDIENTE EN 
 
 ### 12.12 Pendientes y avisos
 
-- **Sin push y sin deploy.** La Fase 4 no se ha iniciado.
+- **Sin push y sin deploy.** La Fase 4 se documenta en la sección 14.
 - **Rotar la contraseña de Aiven**, actualizarla en Render y **borrar `backend/.env.aiven` y `backend/certs/`** después de la rotación. No se ha impreso su contenido.
-- `DB_TIMEZONE` está documentada en `render.yaml` pero el código no la consume; no se ha modificado la conexión.
+- `DB_TIMEZONE` estaba documentada en `render.yaml` sin consumo en el código; desde `0ae0ddb` es opcional y solo se pasa a TypeORM si está definida (sección 13.3).
 - Discrepancia de versión: el backend usa `helmet` 8.2.0, no 7.2.0. No se cambió en esta fase.
 - Pendiente en producción tras el deploy: comprobar CORS real, cabeceras en las URLs de Render y un webhook de Stripe real.
 - Pendiente en MySQL 8.4: repetir las suites e2e con `mysql:8.4.13`.
+
+---
+
+## 13. Fase 3 — cierre de los seis puntos pendientes (2026-12-12)
+
+Esta sección cierra lo que quedó abierto en la sección 12: estabilidad de auth, arranque real con JWT de producción, `DB_TIMEZONE`, protección de las rutas administrativas, auditoría de CSP en navegador y verificación de versiones de Helmet. Sin push, sin deploy y sin volver a conectar a Aiven.
+
+### 13.1 Estabilidad de los e2e de autenticación — 15 ejecuciones
+
+Se ejecutó la suite `backend/test/auth.e2e-spec.ts` quince veces consecutivas contra `cbtomelloso_test` (sin `synchronize` compartido entre ejecuciones manuales, con la base recreada por el `globalSetup` de cada tanda):
+
+```text
+AUTH15_PASSED=15/15
+Cada ejecución: Test Suites: 1 passed, 1 total — Tests: 11 passed, 11 total
+```
+
+No se reprodujo ninguna ejecución intermitente ni un fallo de orden entre tests. El recuento se comprobó por salida y código de salida de cada iteración, no solo por la última.
+
+Clasificación: **VERIFICADO**.
+
+### 13.2 Arranque real con secretos JWT de producción
+
+Se arrancó el binario compilado (`backend/dist/main.js`) con `NODE_ENV=production` y un puerto aislado, variando únicamente los secretos. Resultados literales:
+
+| Caso | Salida | Exit |
+| --- | --- | --- |
+| Válido (dos secretos de 40 caracteres, distintos) | `Nest application successfully started` y `Backend CB Tomelloso corriendo ... :3998` | `0` |
+| `JWT_SECRET` corto | `Error: JWT_SECRET debe tener al menos 32 caracteres en producción` | `1` |
+| Secretos iguales | `Error: JWT_SECRET y JWT_REFRESH_SECRET deben ser distintos en producción` | `1` |
+| Sin `JWT_SECRET` | `Error: JWT_SECRET debe estar configurada en producción` | `1` |
+| Sin `JWT_REFRESH_SECRET` | `Error: JWT_REFRESH_SECRET debe estar configurada en producción` | `1` |
+
+Los mensajes no imprimen el valor de ningún secreto. El proceso inválido termina antes de abrir el puerto.
+
+Clasificación: **VERIFICADO**. El arranque dentro de Render sigue **PENDIENTE EN PRODUCCIÓN** hasta el próximo deploy.
+
+### 13.3 `DB_TIMEZONE` opcional
+
+`backend/src/database/database.module.ts` extrae `buildDatabaseOptions(config)` y solo añade `timezone` cuando la variable tiene valor:
+
+```ts
+const timezone = config.get<string>('DB_TIMEZONE');
+return {
+  // ...
+  ...(timezone ? { timezone } : {}),
+};
+```
+
+Comportamiento garantizado:
+
+- Sin `DB_TIMEZONE`: no se envía la clave a TypeORM/mysql2; idéntico al código anterior.
+- Con `DB_TIMEZONE` vacía: se trata como ausente.
+- Con valor (por ejemplo `+00:00` o `Z`): se pasa tal cual a mysql2.
+
+Pruebas: `backend/src/database/database.module.spec.ts`, **4/4**, exit `0` (incluidas en el total de 31 tests unitarios del backend). No es necesario definirla en Render; si se define, el cambio surte efecto en el siguiente arranque.
+
+Clasificación: **VERIFICADO** en pruebas unitarias. **PENDIENTE EN PRODUCCIÓN** solo si se decide definirla.
+
+### 13.4 Protección de las 46 rutas administrativas
+
+Inventario generado con `backend/scripts/list-admin-endpoints.js`: **91 rutas totales, 46 administrativas**. Todas las administrativas llevan `JwtAuthGuard` + `RolesGuard` y exigen rol `admin`; los e2e (`admin-authz.e2e-spec.ts`) comprueban para cada una:
+
+- sin token → `401`;
+- token de `socio` → `403`;
+- token de `admin` → acceso correcto.
+
+No se encontró ninguna escritura administrativa sin proteger. Las escrituras públicas son intencionales y tienen límites propios:
+
+| Endpoint público | Límite |
+| --- | --- |
+| `POST /auth/login` | 5/min |
+| `POST /auth/refresh` | 10/min |
+| `POST /auth/register` | 3/hora; fuerza rol `visitante` |
+| `POST /contact` | 3/min |
+| `POST /members` | 3/min |
+| `POST /news/:slug/view` | 30/min |
+| Escrituras de carrito | 30/10/20/10/5 por minuto según operación |
+| `POST /shop/orders` | 10/min |
+| `POST /shop/payments/checkout` | 5/min |
+| `POST /shop/payments/webhook` | 60/min y firma sobre cuerpo bruto |
+
+Observación no bloqueante: `GET /shop/orders/:orderNumber` y `GET /shop/orders/by-stripe-session/...` son lecturas públicas por diseño (seguimiento de pedido y retorno de Stripe), no escrituras. Se mantienen fuera del hallazgo de escrituras.
+
+Clasificación: **VERIFICADO EN MARIADB**. La lógica no depende del motor, pero la suite se ejecutó contra MariaDB 12.3.2; repetir en MySQL 8.4 queda **PENDIENTE EN MYSQL 8.4**.
+
+### 13.5 CSP: auditoría de recursos y prueba real en Chrome
+
+Cabecera servida por el build de producción local (`NODE_ENV=production`, puerto 4100):
+
+```text
+default-src 'self';script-src 'self' 'unsafe-inline';style-src 'self' 'unsafe-inline' https:;img-src 'self' data: blob: https:;connect-src 'self' https://cb-tomelloso-api.onrender.com;font-src 'self' https: data:;frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com;worker-src 'self' blob:;base-uri 'self';form-action 'self';frame-ancestors 'self';object-src 'none';script-src-attr 'none';upgrade-insecure-requests
+```
+
+Recursos observados en red para `/` y `/tienda`: documentos, scripts y estilos desde el propio origen; imágenes desde `placehold.co`, `www.camisetafutboles.com` y el proxy de medios del backend; fuentes locales; llamadas `fetch` al API de Render. No apareció ningún recurso bloqueado por CSP.
+
+Prueba en Chrome (extensión `browse`) sobre las cinco rutas requeridas, con la CSP de producción y sin relajar directivas:
+
+| Ruta | Título | Violaciones CSP | Errores de consola |
+| --- | --- | --- | --- |
+| `/` | Inicio - CB Tomelloso | 0 | 0 |
+| `/tienda` | Tienda Oficial — CB Tomelloso | 0 | 0 |
+| `/equipos` | Equipos - CB Tomelloso | 0 | 0 |
+| `/contacto` | Contacto - CB Tomelloso | 0 | 0 |
+| `/legal` | Aviso legal - CB Tomelloso | 0 | 0 |
+
+Durante la primera pasada contra el API remoto aparecieron `504` transitorios de Render en `/shop/cart/...` y `/sponsors` (arranque en frío), no violaciones de CSP ni errores de la política. La segunda pasada con backend local no mostró fallos de red.
+
+Brechas conscientes, sin cambios aplicados:
+
+- `script-src 'unsafe-inline'` sigue siendo necesario para el estado de hidratación que Angular inyecta en el HTML SSR. Sustituirlo por `nonce`/`hash` exige tocar el renderizado y probar todas las rutas; no se hace sin aprobación.
+- No se envía `Permissions-Policy`. Añadirla es una mejora separada, también pendiente de decisión.
+- Stripe se usa con redirección, no con iframe/JS embebido, por lo que no se añadieron orígenes de Stripe a `script-src`/`frame-src`.
+- `style-src` mantiene `'unsafe-inline'` y `https:` por los estilos de componentes y Material.
+
+Clasificación: **VERIFICADO** en build de producción local. La comprobación de las cabeceras reales de Render queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 13.6 Versiones de Helmet
+
+```text
+backend:   helmet@8.2.0
+frontend:  helmet@7.2.0 (resuelto desde ^7.1.0)
+npm view helmet@7 version  -> 7.2.0 (última 7.x)
+npm view helmet version     -> 9.0.0 (última global)
+```
+
+No se aplicó ninguna alineación. Propuesta únicamente: subir el frontend de 7.2.0 a 8.2.0 para igualar al backend y revisar después el salto a 9.x como cambio independiente. La discrepancia queda documentada, no ocultada.
+
+Clasificación: **VERIFICADO** (versiones). La alineación queda **PENDIENTE DE DECISIÓN**.
+
+---
+
+## 14. Fase 4 — SSR y arranque en frío (2026-12-12)
+
+### 14.1 Timeout de SSR y respuesta única
+
+Se extrajo la lógica a `src/ssr-timeout.ts`:
+
+- `DEFAULT_SSR_TIMEOUT_MS = 8000`.
+- `resolveSsrTimeout(valor)`: acepta enteros positivos; si el valor falta, no es numérico, es `0` o negativo, cae a `8000`.
+- `createSsrMiddleware(...)`: guarda `settled`, sirve `index.html` (CSR) al vencer, ignora la respuesta tardía de Angular y evita escribir dos veces.
+- `src/server.ts` solo compone el middleware; la cabecera `Cache-Control: public, max-age=0, must-revalidate` se mantiene.
+
+Pruebas: `src/ssr-timeout.spec.ts`, **8/8**, exit `0`, incluidos los casos de respuesta tardía y de doble respuesta.
+
+Prueba real de extremo a extremo con un servidor que nunca responde en `/api/v1`:
+
+```text
+SSR_TIMEOUT=30000 -> HTTP 200, TTFB/TOTAL 30.051 s, log [SSR Timeout] ... serving CSR fallback
+SSR_TIMEOUT=8000  -> HTTP 200, TTFB/TOTAL 8.029 s,  log [SSR Timeout] ... serving CSR fallback
+```
+
+En ambos casos el proceso siguió vivo, no apareció `ERR_HTTP_HEADERS_SENT` y no se produjo segunda respuesta. El límite de 8 s acota la espera máxima percibida por el usuario y deja margen para el arranque en frío del backend.
+
+Clasificación: **VERIFICADO**.
+
+### 14.2 Llamadas al API por ruta SSR y TransferState
+
+Medición con build de producción, backend local en `:3000` y 3 peticiones por ruta tras calentar:
+
+| Ruta | Llamadas API por SSR | Endpoints |
+| --- | --- | --- |
+| `/` | 4 | `news/hero`, `shop/products/featured`, `matches/upcoming`, `matches/results` |
+| `/club` | 0 | — |
+| `/equipos` | 3 | `matches/results`, `players`, `teams` |
+| `/agenda` | 3 | `matches`, `matches/upcoming`, `matches/results` |
+| `/galeria` | 2 | `news`, `gallery` |
+| `/patrocinadores` | 1 | `sponsors` |
+| `/contacto` | 0 | — |
+| `/legal` | 0 | — |
+| `/noticia/:slug` | 1 | `news/:slug` |
+| `/tienda` | 1 | `shop/categories` |
+| `/tienda/:slug` | 1 | `shop/products/:slug` |
+| `/tienda/pedido/:orderNumber` | 1 | `shop/orders/:orderNumber` (404 esperado con el pedido de prueba) |
+
+Cambio aplicado: `GalleryService` mantenía un `toSignal(this.getGallery())` a nivel de servicio que se suscribía al construirse y duplicaba la petición que ya hace `GalleryComponent`. Eliminado en `40a5ce7`: `/galeria` pasa de 3 a 2 llamadas (una sola a `gallery`).
+
+TransferState: todas las respuestas SSR incluyen `ng-state`; `provideClientHydration(withEventReplay(), withNoIncrementalHydration())` activa la caché de transferencia HTTP por defecto, por lo que el cliente reutiliza los datos del servidor en lugar de repetir las mismas llamadas. `news-detail` además usa `TransferState` explícito para la noticia.
+
+Decisión sobre paralelización: no se cambia nada más. Home lanza sus 4 peticiones en paralelo, equipos sus 3 y agenda sus 3; no hay cadenas secuenciales evitables. El peor caso local ronda 100 ms y el límite de 8 s solo actúa cuando el backend no responde.
+
+Observación (sin cambio): `/tienda` renderiza 7 tarjetas esqueleto y **0 de 3** nombres de producto en el HTML SSR, porque el catálogo se pide en cliente tras un `debounceTime(300)`; `/galeria` sí incluye 11 de 12 títulos. Corregir `/tienda` (primera carga inmediata y debounce solo para filtros posteriores) mejoraría el HTML indexable, pero altera el comportamiento SSR actual; queda como propuesta para una fase posterior.
+
+Clasificación: **VERIFICADO** en local. Repetir la medición contra Render queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 14.3 `/health` y estrategia de calentamiento
+
+Endpoints existentes:
+
+- Frontend `GET /api/health`: respuesta estática `{ status: 'ok', timestamp }`, sin acceso a base de datos ni a Angular; coste mínimo.
+- Backend `GET /api/v1/health`: ejecuta `SELECT 1`; devuelve `status` (`ok`/`degraded`), `database`, `timestamp` y `environment`. Es ligero, pero sí toca la base de datos.
+
+Estrategia documentada para el plan gratuito de Render (sin código nuevo):
+
+1. Monitor externo (UptimeRobot, cron-job.org o similar) cada **10 minutos** contra el frontend `https://cb-tomelloso.onrender.com/api/health` y el backend `https://cb-tomelloso-api.onrender.com/api/v1/health`.
+2. El ping al frontend mantiene despierto el servicio SSR; el ping al backend mantiene despierto el API y, de paso, comprueba la conexión a la base de datos.
+3. Frecuencia de 10 min: por debajo de la ventana de suspensión por inactividad (≈15 min) y sin castigar el límite de horas gratuitas.
+
+Limitaciones que hay que asumir:
+
+- El calentamiento depende de un servicio externo; si el monitor falla, vuelve el arranque en frío (≈30–60 s).
+- Tras cada deploy o reinicio el primer acceso sigue siendo frío.
+- El backend ya reintenta la conexión (`retryAttempts: 5`, `retryDelay: 3000`, `connectTimeout: 30000`), pero si la base tarda más que `SSR_TIMEOUT` la primera página se sirve como CSR a los 8 s; no se bloquea ni se duplica la respuesta.
+
+Clasificación: **VERIFICADO** como documentación. La configuración real del monitor queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 14.4 Rutas CSR y justificación
+
+`src/app/app.routes.server.ts` mantiene en `RenderMode.Client` solo:
+
+- `tienda/checkout`: depende del carrito en almacenamiento local y del flujo de redirección a Stripe; no aporta contenido SEO y el SSR añadiría llamadas sin beneficio.
+- `admin/**`: zona autenticada, sin indexación, con guardas de rol; renderizarla en servidor solo expondría el shell administrativo y multiplicaría peticiones por visitas no autorizadas.
+
+El resto de rutas públicas sigue en `RenderMode.Server`, incluida `**` para el 404. No se ha cambiado ningún modo ni el comportamiento SEO. La observación de `/tienda` de la sección 14.2 es de datos en cliente, no un cambio de modo de renderizado.
+
+Clasificación: **VERIFICADO**.
+
+### 14.5 Tiempos de ruta antes/después
+
+Entorno: build de producción (`ng build`), backend local con la base de test, SSR en `:4100` con `SSR_TIMEOUT=8000`, 3 peticiones por ruta tras calentamiento. TTFB y total en segundos:
+
+| Ruta | Antes (total) | Después (TTFB / total) | API |
+| --- | --- | --- | --- |
+| `/` | 0.100–0.111 | 0.061–0.084 / 0.080–0.100 | 4 |
+| `/club` | 0.034–0.048 | 0.020–0.047 / 0.030–0.062 | 0 |
+| `/equipos` | 0.080–0.109 | 0.066–0.083 / 0.074–0.096 | 3 |
+| `/agenda` | — | 0.046–0.071 / 0.051–0.079 | 3 |
+| `/galeria` | — | 0.034–0.062 / 0.041–0.080 | 2 |
+| `/patrocinadores` | — | 0.042–0.061 / 0.062–0.068 | 1 |
+| `/contacto` | — | 0.025–0.031 / 0.034–0.057 | 0 |
+| `/legal` | — | 0.013–0.016 / 0.016–0.019 | 0 |
+| `/noticia/:slug` | — | 0.031–0.037 / 0.035–0.049 | 1 |
+| `/tienda` | — | 0.029–0.036 / 0.034–0.046 | 1 |
+| `/tienda/:slug` | — | 0.029–0.034 / 0.033–0.051 | 1 |
+| `/tienda/pedido/:id` | — | 0.030–0.039 / 0.034–0.055 | 1 |
+
+Lectura: no hay regresión; las diferencias están dentro del ruido de una medición local. La mejora objetiva es la llamada duplicada de galería (3 → 2) y el techo de espera (30 s → 8 s). Las celdas «—» no se conservaron completas de la primera pasada; no se inventan valores.
+
+Clasificación: **VERIFICADO** en local. Repetir con el backend de Render queda **PENDIENTE EN PRODUCCIÓN**.
+
+### 14.6 Verificación literal de la fase
+
+```text
+AUTH15_PASSED=15/15
+
+JWT_VALID_EXIT=0
+JWT_SHORT_EXIT=1            JWT_SECRET debe tener al menos 32 caracteres en producción
+JWT_EQUAL_EXIT=1            JWT_SECRET y JWT_REFRESH_SECRET deben ser distintos en producción
+JWT_MISSING_EXIT=1          JWT_SECRET debe estar configurada en producción
+JWT_MISSING_REFRESH_EXIT=1  JWT_REFRESH_SECRET debe estar configurada en producción
+
+DB_SPEC_EXIT=0              4/4 database.module.spec.ts
+SSR_SPEC_EXIT=0             8/8 ssr-timeout.spec.ts
+SSR_HANG_8S=200             8.029 s, una sola respuesta
+SSR_HANG_30S=200            30.051 s, una sola respuesta
+
+BACK_TEST_EXIT=0            Test Suites: 8 passed, 8 total — Tests: 31 passed, 31 total
+FRONT_TEST_EXIT=0           Test Files: 15 passed (15) — Tests: 71 passed (71)
+E2E_SYNC_EXIT=0             Test Suites: 7 passed, 7 total — Tests: 49 passed, 49 total
+
+PHASEB_SCHEMA_TABLES=17
+PHASEB_MIGRATE_EXIT=0       Resumen: 4 aplicada(s), 1 omitida(s)
+PHASEB_CHECK_EXIT=0         Resumen: 8 PASS, 0 FAIL, 2 WARN, 1 INFO
+E2E_PHASEB_EXIT=0           Test Suites: 7 passed, 7 total — Tests: 49 passed, 49 total
+
+BACK_BUILD_EXIT=0
+FRONT_BUILD_EXIT=0          WARNING: main 599.97 kB > 500 kB (preexistente)
+```
+
+Nota de método de la Fase B: la primera importación de `database/schema.sql` se hizo con `Get-Content` de PowerShell 5.1, que interpretó el archivo UTF-8 sin BOM como ANSI y corrompió los ENUM acentuados; dos tests fallaron con `Data truncated for column 'category'`. Repetida la importación como UTF-8 real (`[IO.File]::ReadAllText(..., UTF8)` y `mysql --default-character-set=utf8mb4`), la Fase B pasó 49/49. No es un fallo del esquema ni del código: es una precaución obligatoria del procedimiento de importación.
+
+### 14.7 Clasificación por punto
+
+| Punto | Clasificación | Nota |
+| --- | --- | --- |
+| Auth e2e 15× | **VERIFICADO** | 15/15, 11 tests por ejecución |
+| JWT real de producción | **VERIFICADO** | 5 casos, exit 0/1 correctos, sin imprimir secretos |
+| `DB_TIMEZONE` opcional | **VERIFICADO** | 4/4 unitarios; sin definir conserva el comportamiento |
+| 46 rutas admin | **VERIFICADO EN MARIADB** | 401/403/admin; MySQL 8.4 pendiente |
+| CSP + Chrome | **VERIFICADO** | 5 rutas, 0 violaciones, 0 errores; Render pendiente |
+| Helmet | **VERIFICADO** | backend 8.2.0, frontend 7.2.0, última 9.0.0; alineación pendiente de decisión |
+| Timeout SSR | **VERIFICADO** | 8 s, fallback CSR, sin doble respuesta |
+| Llamadas SSR + TransferState | **VERIFICADO** | galería 3 → 2; sin más duplicados; medición en Render pendiente |
+| `/health` y calentamiento | **VERIFICADO** (documentación) | monitor externo cada 10 min; configuración real pendiente en producción |
+| Rutas CSR | **VERIFICADO** | solo checkout y `admin/**`; resto Server, sin cambio SEO |
+| Tiempos antes/después | **VERIFICADO** en local | sin regresión; Render pendiente |
+
+Pendientes que no se tocan aquí: MySQL 8.4 (`PENDIENTE EN MYSQL 8.4`), cabeceras/CORS/webhook reales en Render (`PENDIENTE EN PRODUCCIÓN`), rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` por parte del usuario, y cualquier relajación o endurecimiento adicional de CSP (requiere aprobación). Sin push y sin deploy.
