@@ -250,20 +250,37 @@ Backup verificado el 2026-12-11 (43,31 MiB, SHA-256 `d8e1b44c24f85eced36cd234100
 1. Comprueba el SHA-256 y que existe una copia en un segundo sitio.
 2. Haz un backup nuevo del estado actual antes de restaurar.
 3. Pon la aplicación en mantenimiento.
-4. Importa con un cliente MySQL 8.x y SSL con CA (no uses el dump adaptado a MariaDB):
+4. Importa con un cliente MySQL 8.x y SSL con CA (no uses el dump adaptado a MariaDB).
+
+**Método recomendado: script Node (independiente de la codificación de PowerShell).**
+
+```powershell
+# Base local o staging cuyo nombre termine en _test
+node database/restore-backup.js `
+  --file="C:\Backups\cbtomelloso\cbtomelloso_aiven_20261211_140511.sql" `
+  --database=cbtomelloso_restore_test
+```
+
+El script lee las credenciales de `backend/.env`, abre una tubería binaria hacia `mysql --default-character-set=utf8mb4` y no interpreta el SQL, por lo que los ENUM acentuados llegan intactos. Guardas: exige que el destino termine en `_test` (salvo `--allow-non-test`), rechaza dumps con `USE`/`CREATE DATABASE` y nunca imprime host, usuario ni contraseña.
+
+**Alternativa con el cliente mysql y `source` (también independiente de la consola).**
 
 ```powershell
 $env:MYSQL_PWD = '<password>'
-Start-Process -FilePath 'C:\Program Files\MySQL\MySQL Workbench 8.0 CE\mysql.exe' `
-  -ArgumentList '--host=<DB_HOST>','--port=<DB_PORT>','--user=<DB_USER>',`
-                '--ssl-mode=VERIFY_IDENTITY','--ssl-ca=<ruta>\aiven-ca.pem',`
-                '--default-character-set=utf8mb4','cbtomelloso' `
-  -RedirectStandardInput 'C:\Backups\cbtomelloso\cbtomelloso_aiven_20261211_140511.sql' `
-  -NoNewWindow -Wait
+& 'C:\Program Files\MySQL\MySQL Workbench 8.0 CE\mysql.exe' `
+  --host=<DB_HOST> --port=<DB_PORT> --user=<DB_USER> `
+  --ssl-mode=VERIFY_IDENTITY --ssl-ca=<ruta>/aiven-ca.pem `
+  --default-character-set=utf8mb4 `
+  --execute="source C:/Backups/cbtomelloso/cbtomelloso_aiven_20261211_140511.sql" `
+  cbtomelloso
 Remove-Item Env:MYSQL_PWD
 ```
 
-`Start-Process` es necesario porque PowerShell no acepta el operador `<` de redirección de entrada.
+`source` lo ejecuta el propio cliente mysql leyendo el archivo en bytes; no interviene la canalización de PowerShell. Usa barras normales en la ruta para evitar problemas de escape.
+
+> **Nunca uses `Get-Content ... | mysql`.** PowerShell 5.1 interpreta un archivo UTF-8 sin BOM como ANSI y corrompe los acentos (`Júnior` → `JÃºnior`), lo que provoca `Data truncated` al insertar en ENUM. Es el mismo problema que apareció al importar `database/schema.sql` en la Fase B.
+
+Prueba realizada el 2026-12-12 con `cbtomelloso_aiven_20261211_140511.sql` (SHA-256 `d8e1b44c…34f3`): restauración en `cbtomelloso_restore_test`, 17 tablas, ENUM de `teams.category` con `Júnior`, `Alevín` y `Benjamín` conservados byte a byte, y round-trip de los tres valores. La base temporal se eliminó al terminar; `cbtomelloso` local no se tocó.
 
 - El dump incluye `DROP TABLE IF EXISTS` de las 17 tablas y `SET FOREIGN_KEY_CHECKS=0`; es **destructivo** sobre esas tablas.
 - No incluye `CREATE DATABASE` ni `USE`, por eso se indica `cbtomelloso` como argumento.
