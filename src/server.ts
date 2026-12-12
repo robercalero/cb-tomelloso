@@ -9,10 +9,11 @@ import express from 'express';
 import helmet from 'helmet';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createSsrMiddleware, resolveSsrTimeout } from './ssr-timeout';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const browserDistFolder = join(__dirname, '../browser');
-const SSR_TIMEOUT = parseInt(process.env['SSR_TIMEOUT'] ?? '30000', 10);
+const SSR_TIMEOUT = resolveSsrTimeout(process.env['SSR_TIMEOUT']);
 
 const app = express();
 const angularApp = new AngularNodeAppEngine({
@@ -71,41 +72,17 @@ app.use(
 
 app.use((req, res, next) => {
   res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-
-  // La respuesta solo puede escribirse una vez. Si vence el timeout se sirve
-  // el fallback CSR y hay que ignorar la respuesta de Angular cuando llegue
-  // después; de lo contrario se produce ERR_HTTP_HEADERS_SENT y un
-  // unhandledRejection que puede tumbar el proceso.
-  let settled = false;
-
-  const timeout = setTimeout(() => {
-    if (settled || res.headersSent) return;
-    settled = true;
-    console.warn(`[SSR Timeout] ${req.method} ${req.url} — serving CSR fallback`);
-    res.sendFile(join(browserDistFolder, 'index.html'), (err) => {
-      if (err && !res.headersSent) next(err);
-    });
-  }, SSR_TIMEOUT);
-
-  angularApp
-    .handle(req)
-    .then((response) => {
-      clearTimeout(timeout);
-      if (settled || res.headersSent) return;
-      settled = true;
-      if (response) {
-        writeResponseToNodeResponse(response, res);
-      } else {
-        next();
-      }
-    })
-    .catch((err) => {
-      clearTimeout(timeout);
-      if (settled || res.headersSent) return;
-      settled = true;
-      console.error('[SSR Error]', err);
-      next(err);
-    });
+  createSsrMiddleware(angularApp, {
+    timeoutMs: SSR_TIMEOUT,
+    indexHtmlPath: join(browserDistFolder, 'index.html'),
+    writeResponse: (response, res) =>
+      writeResponseToNodeResponse(
+        response as Parameters<typeof writeResponseToNodeResponse>[0],
+        res,
+      ),
+    warn: (message) => console.warn(message),
+    logError: (message, error) => console.error(message, error),
+  })(req, res, next);
 });
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
