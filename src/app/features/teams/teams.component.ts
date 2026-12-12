@@ -62,7 +62,14 @@ export class TeamsComponent implements OnInit {
 
   constructor() {
     effect(() => {
-      this.teams();
+      // Con hidratación, TransferState puede entregar los equipos antes de la
+      // primera ejecución del efecto. En ese caso hay que ocultar el esqueleto
+      // ya, sin esperar una segunda emisión que nunca llegará.
+      if (this.teams().length > 0) {
+        this.loadingResolved = true;
+        this.loadingTeams.set(false);
+        return;
+      }
       if (!this.loadingResolved) {
         this.loadingResolved = true;
         return;
