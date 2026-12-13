@@ -21,7 +21,12 @@ export function buildDatabaseOptions(config: ConfigService): TypeOrmModuleOption
       config.get<string>('DB_SYNC', 'true') !== 'false',
     logging: config.get<string>('DB_LOGGING', config.get<string>('NODE_ENV')?.toLowerCase() !== 'production' ? 'true' : 'false') === 'true',
     charset: 'utf8mb4',
-    ssl: config.get<string>('DB_SSL') === 'REQUIRED' ? {} : false,
+    // Aiven presenta una cadena con certificado autofirmado: se mantiene el
+    // comportamiento previo (sin verificar la cadena) cuando SSL no está DISABLED.
+    ssl:
+      config.get<string>('DB_SSL') === 'DISABLED'
+        ? false
+        : { rejectUnauthorized: false },
     ...(timezone ? { timezone } : {}),
     // ── Connection resilience for Render free-tier cold starts ──
     retryAttempts: 5,

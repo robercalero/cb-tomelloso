@@ -41,4 +41,16 @@ describe('buildDatabaseOptions', () => {
 
     expect(options).not.toHaveProperty('timezone');
   });
+
+  it('desactiva SSL con DB_SSL=DISABLED', () => {
+    const options = buildDatabaseOptions(configFrom(BASE));
+
+    expect(options).toHaveProperty('ssl', false);
+  });
+
+  it('mantiene SSL sin verificar la cadena con DB_SSL=REQUIRED', () => {
+    const options = buildDatabaseOptions(configFrom({ ...BASE, DB_SSL: 'REQUIRED' }));
+
+    expect(options).toHaveProperty('ssl', { rejectUnauthorized: false });
+  });
 });
