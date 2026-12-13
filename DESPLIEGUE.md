@@ -236,6 +236,15 @@ Conclusión: ambos servicios responden, pero el plan Free se duerme. Sin ping ex
 
 No se modificaron `STRIPE_*`, `JWT_*`, `DB_*`, `TZ` ni `DB_TIMEZONE`. Las variables guardadas con `Save only` no entran en vigor hasta el próximo despliegue. `MAIL_USER` y `MAIL_PASS` quedaron sin crear: las introduce el usuario.
 
+### 7.5 Commits desplegados antes del despliegue del 2026-12-13
+
+| Servicio | Commit en Render | Rama | Estado |
+| --- | --- | --- | --- |
+| `cb-tomelloso-api` | `5e6c0be` | `master` | Live |
+| `cb-tomelloso-web` | `592fb32` | `master` | Live |
+
+La etiqueta `pre-audit-2026-12` apunta a `592fb32`, el `master` inmediatamente anterior a la fusión de `chore/audit-hardening`.
+
 ---
 
 ## 8. Ping externo (recomendado)
@@ -283,4 +292,58 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 6. Logs sin ERROR/SSL + navegador 5 rutas sin errores
 7. Rollback = Deploys -> despliegue anterior -> Rollback
 8. Reactivar Auto-Deploy en ambos servicios
+```
+
+---
+
+## 11. Pre-despliegue del 2026-12-13 (evidencias)
+
+### 11.1 Correo vacío (`MAIL_USER`/`MAIL_PASS` sin configurar)
+
+Backend actual arrancado en local con `NODE_ENV=production`, base local y correo vacío:
+
+- `GET /api/v1/health` → `200`, `database: ok`, `environment: production`.
+- `POST /api/v1/contact` → `201` en **76 ms**; mensaje guardado con `id: 3`.
+- Confirmación de pedido (`OrdersService.confirmPayment`, mismo camino que el webhook) → **39 ms**, pedido `CBT-2026-0007` en `paid` y stock descontado.
+- Los envíos fallan en segundo plano con `Missing credentials for "PLAIN"` y se registran como `WARN`, sin afectar a la respuesta. No se añadió ningún correo real.
+- No fue necesario cambiar código: `ContactService` y `OrdersService` ya lanzan los envíos sin `await` y `MailService` captura el error tras 3 intentos.
+
+### 11.2 Seeds en producción
+
+- `database-seed.service.ts:31` y `shop-seed.service.ts:19` salen antes de tocar ningún repositorio si `NODE_ENV=production` o `SEED_ENABLED=false`.
+- Prueba con base vacía `cbtomelloso_seedtest` (17 tablas, esquema copiado de la base actual): el backend arrancó en producción y **las 11 tablas comprobadas quedaron a 0** (`news`, `teams`, `players`, `matches`, `sponsors`, `gallery`, `activities`, `members`, `contact_messages`, `product_categories`, `products`). No hubo insert, update ni delete.
+- `POST /api/v1/admin/seed` exige JWT de admin y además responde `403` en producción (`admin.controller.ts`).
+- La base de prueba se eliminó al terminar.
+
+### 11.3 Compatibilidad hacia atrás
+
+Código del commit desplegado en Render (`5e6c0be`) compilado y ejecutado contra la base local con el esquema actual:
+
+| Endpoint | Resultado |
+| --- | --- |
+| `GET /api/v1/health` | `200`, `database: ok` |
+| `GET /api/v1/teams` | `200` (12.163 bytes) |
+| `GET /api/v1/matches` | `200` (6.248 bytes) |
+| `GET /api/v1/shop/products` | `200` (10.009 bytes) |
+| `GET /api/v1/contact` | `401` (protegido, correcto) |
+| `POST /api/v1/contact` | `201` |
+
+Sin errores SQL. El rollback al código anterior es compatible con el esquema nuevo.
+
+### 11.4 `css-what` (avisos moderados)
+
+- `npm view css-what version` → **8.1.0**; versiones publicadas: … `7.0.0`, `8.0.0`, `8.1.0`.
+- Los tres avisos afectan a `2.0.0 - 8.0.0`, así que el primer arreglo es **8.1.0**.
+- Dependientes instalados: `css-select` y `cheerio-select` piden `css-what ^6.1.0`; `svgo` pide `^6.1.0`. **8.1.0 queda fuera del rango** de todos ellos.
+- Forzarlo con `overrides` rompería el contrato de versión de la cadena de plantillas MJML. No se aplica. `npm audit fix --force` tampoco sirve: bajaría `@nestjs-modules/mailer` a `1.6.1` (breaking).
+- **Riesgo aceptado y documentado:** los avisos afectan al parseo/serializado de selectores CSS; en este proyecto la cadena solo procesa plantillas MJML propias, no CSS de terceros. Se revisará cuando `mjml`/`juice` actualicen su rango.
+
+### 11.5 Pruebas y builds (salida literal)
+
+```text
+Backend unit:  Test Suites: 8 passed, 8 total | Tests: 31 passed, 31 total | exit 0
+Backend e2e:   Test Suites: 7 passed, 7 total | Tests: 49 passed, 49 total | exit 0
+Frontend unit: Test Files: 16 passed | Tests: 75 passed | exit 0
+Backend build: exit 0
+Frontend build: exit 0 — WARNING main 537.22 kB > 500 kB (pre-existente, sin subir el presupuesto)
 ```
