@@ -1,12 +1,12 @@
 # Despliegue — CB Tomelloso
 
-- **Fecha:** 2026-12-12
+- **Fecha:** 2026-12-12 (actualizado 2026-12-13 tras corregir el panel)
 - **Rama de trabajo:** `chore/audit-hardening`
 - **Servicios:** `cb-tomelloso-api` (NestJS) y `cb-tomelloso-web` (Angular SSR)
-- **Rama que despliega Render:** `master`, en ambos servicios, con **Auto-Deploy: On Commit**
-- **Estado:** documento de preparación. En esta fase **no se ha hecho push ni deploy**.
+- **Rama que despliega Render:** `master`, en ambos servicios. **Auto-Deploy: Off** desde el 2026-12-13.
+- **Estado:** panel de Render revisado y corregido. **No se ha hecho push ni se ha desplegado código nuevo**; los dos despliegues del 2026-12-13 solo reaplicaron los health checks sobre los commits que ya estaban en `master`.
 
-> **Aviso importante:** el panel de Render **no está sincronizado con `render.yaml`**. La configuración real de cada servicio vive en el panel y difiere del archivo del repositorio (health checks, comandos de build, variables ausentes). Cambiar `render.yaml` no cambia el servicio mientras no se conecte como Blueprint o se replique a mano. Las diferencias detectadas están en la sección 7.
+> **Fuente de verdad:** el panel de Render. `render.yaml` queda como **documentación** del estado deseado y **no** se conecta como Blueprint. Cualquier cambio real se hace en el panel. Las diferencias y el estado actual están en la sección 7.
 
 ---
 
@@ -94,7 +94,7 @@ Verificación real ya hecha en local: válido `exit 0`; corto, iguales o ausente
 ## 3. `SSR_TIMEOUT`
 
 - Valor por defecto en código: **8000 ms** (`src/ssr-timeout.ts`).
-- `render.yaml` lo declara a `8000`; el panel del frontend **no lo tiene definido**, así que hoy se aplica el valor por defecto del código.
+- `render.yaml` lo declara a `8000` y, desde el 2026-12-13, el panel del frontend también lo define explícitamente a `8000`.
 - Si el API tarda más (arranque en frío), el SSR sirve `index.html` y la página continúa en cliente. No hay doble respuesta ni error 500.
 - No confundir con el timeout del backend: solo afecta al renderizado del servidor Angular.
 - Si se sube, hacerlo con medida: 8000 ya cubre el arranque en frío observado (≈30 s solo en el peor caso de API dormido, que cae a CSR).
@@ -108,15 +108,16 @@ Verificación real ya hecha en local: válido `exit 0`; corto, iguales o ausente
    - `npm run db:status`
    - `npm run db:dry-run`
    - `npm run db:migrate` (con las guardas de `database/migrate.js`)
-3. **Backend primero**: push a `master` (Auto-Deploy On Commit) o *Manual Deploy* en el panel.
+3. **Backend primero**: **Manual Deploy** en el panel (Auto-Deploy está en `Off`) o reactivar Auto-Deploy y hacer push a `master`.
 4. Esperar a que el servicio esté **Live** y comprobar:
    - `GET https://cb-tomelloso-api.onrender.com/api/v1/health` → `200` con `status: ok` y `database: ok`.
-5. **Frontend después**: push a `master` o *Manual Deploy*.
+5. **Frontend después**: **Manual Deploy** en el panel.
 6. Esperar a **Live** y comprobar:
    - `GET https://cb-tomelloso.onrender.com/api/health` → `200`.
 7. Ejecutar el smoke test y las comprobaciones de la sección 5.
+8. **Reactivar Auto-Deploy** en ambos servicios (de `Off` a `On Commit`) solo cuando el despliegue esté verificado.
 
-> Un push a `master` autodespliega ambos servicios. No hacer push sin confirmación expresa. El backend debe estar sano antes de desplegar el frontend para que el SSR encuentre datos.
+> Con Auto-Deploy en `Off`, fusionar la rama **no despliega**: hay que lanzar *Manual Deploy*. Si se reactiva antes de tiempo, el merge de la rama dispararía dos despliegues y podría adelantar el frontend al backend. El backend debe estar sano antes de desplegar el frontend para que el SSR encuentre datos.
 
 ---
 
@@ -172,26 +173,27 @@ Limitaciones:
 
 ---
 
-## 7. Divergencias detectadas en Render (revisión read-only, 2026-12-12)
+## 7. Estado del panel de Render (revisión 2026-12-12, correcciones 2026-12-13)
 
 ### 7.1 Backend `cb-tomelloso-api`
 
 | Punto | Panel de Render | `render.yaml` | Veredicto |
 | --- | --- | --- | --- |
 | Rama | `master` | no declarada | OK (documentar que es `master`, no `main`) |
-| Auto-Deploy | On Commit | — | OK |
+| Auto-Deploy | `Off` (manual) desde 2026-12-13 | — | OK temporal: se reactiva tras verificar el despliegue |
 | Plan / estado | Free / Live | `free` | OK |
 | Root Directory | `backend` | `backend` | OK |
 | Build Command | `npm install --include=dev && npm run build` | `npm ci && npm run build` | OK funcional; `ci` es más reproducible |
 | Start Command | `npm run start:prod` (`node dist/main`) | `node dist/main` | OK |
-| Health Check Path | `/api/v1/news` | `/api/v1/health` | **REVISAR**: usar `/api/v1/health`, que comprueba base de datos |
-| `NODE_VERSION` | ausente | `22.23.4` | **REVISAR**: fijarlo para evitar cambios de versión |
-| `TZ`, `DB_TIMEZONE` | ausentes | `UTC`, `Z` | OK / opcional |
-| `MEDIA_PROXY_ALLOWED_DOMAINS` | ausente | definida | OK (el código tiene el mismo valor por defecto) |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`, `MAIL_FROM`, `ADMIN_EMAIL` | ausentes | definidas | **REVISAR**: sin `MAIL_USER`/`MAIL_PASS` el envío SMTP no se autentica; los avisos de contacto/pedido no llegarán |
+| Health Check Path | `/api/v1/health` | `/api/v1/health` | OK (corregido 2026-12-13; el guardado lanzó un deploy del mismo commit) |
+| `NODE_VERSION` | `22.23.4` | `22.23.4` | OK (añadido 2026-12-13) |
+| `TZ`, `DB_TIMEZONE` | ausentes | `UTC`, `Z` | OK / opcional: no se tocan |
+| `MEDIA_PROXY_ALLOWED_DOMAINS` | `.fna.fbcdn.net,.fbcdn.net,placehold.co` | mismo valor | OK (añadida 2026-12-13) |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM`, `ADMIN_EMAIL` | `smtp.gmail.com`, `587`, `noreply@cbtomelloso.es`, `admin@cbtomelloso.es` | mismos valores | OK (añadidas 2026-12-13) |
+| `MAIL_USER`, `MAIL_PASS` | ausentes | `sync: false` | **PENDIENTE DE ACCIÓN DEL USUARIO**: sin ellas el SMTP no se autentica y los avisos de contacto/pedido no llegan |
 | `STRIPE_PUBLIC_KEY` | presente | no declarada | INFO: no la usa el backend actual (checkout por redirección) |
 | `PORT` | `3000` | no declarada | INFO: Render la inyecta igualmente |
-| `DB_*`, `API_PREFIX`, `CORS_ORIGIN`, `FRONTEND_URL`, `BASE_URL`, `THROTTLE_*`, `NODE_ENV` | coinciden con `render.yaml` | — | OK |
+| `DB_SYNC`, `DB_SSL`, `API_PREFIX`, `CORS_ORIGIN`, `FRONTEND_URL`, `BASE_URL`, `THROTTLE_TTL`, `THROTTLE_LIMIT`, `NODE_ENV` | `false`, `REQUIRED`, `api/v1`, URLs de Render, `60000`, `60`, `production` | mismos valores | OK (verificado 2026-12-13) |
 | `JWT_SECRET` / `JWT_REFRESH_SECRET` | presentes, 128 y 128 caracteres, distintos | `sync: false` | OK |
 | `STRIPE_SECRET_KEY` | prefijo `sk_test_` | `sync: false` | **REVISAR** si se esperan cobros reales: está en modo test |
 | `STRIPE_WEBHOOK_SECRET` | prefijo `whsec_` | `sync: false` | OK |
@@ -203,13 +205,13 @@ Limitaciones:
 | Punto | Panel de Render | `render.yaml` | Veredicto |
 | --- | --- | --- | --- |
 | Rama | `master` | no declarada | OK |
-| Auto-Deploy | On Commit | — | OK |
+| Auto-Deploy | `Off` (manual) desde 2026-12-13 | — | OK temporal: se reactiva tras verificar el despliegue |
 | Plan / estado | Free / Live | `free` | OK |
 | Root Directory | vacío (raíz) | `.` | OK |
 | Build Command | `npm install; npm run build` | `npm ci && npm run build` | OK funcional; `ci` es más reproducible |
 | Start Command | `npm run start` (`node dist/.../server.mjs`) | `node dist/.../server.mjs` | OK |
-| Health Check Path | **vacío** | `/api/health` | **REVISAR**: definir `/api/health` |
-| Variables de entorno | **ninguna** | `SSR_TIMEOUT=8000`, `NODE_VERSION=22.23.4` | **REVISAR**: hoy se usa el 8000 por defecto del código; fijar ambas para que el panel sea explícito |
+| Health Check Path | `/api/health` | `/api/health` | OK (definido 2026-12-13; el guardado lanzó un deploy del mismo commit) |
+| Variables de entorno | `NODE_VERSION=22.23.4`, `SSR_TIMEOUT=8000` | mismas | OK (añadidas 2026-12-13) |
 
 ### 7.3 Disponibilidad medida
 
@@ -220,6 +222,19 @@ Limitaciones:
 | `GET /api/health` (frontend) | 200 | 13.611 s | arranque en frío del SSR |
 
 Conclusión: ambos servicios responden, pero el plan Free se duerme. Sin ping externo, la primera visita tras inactividad tarda decenas de segundos.
+
+### 7.4 Cambios aplicados en el panel (2026-12-13)
+
+| Servicio | Ajuste | Antes | Después | ¿Desplegó? |
+| --- | --- | --- | --- | --- |
+| `cb-tomelloso-api` | Health Check Path | `/api/v1/news` | `/api/v1/health` | Sí: deploy del mismo commit, `Live` en 40,7 s |
+| `cb-tomelloso-api` | Variables nuevas | ausentes | `NODE_VERSION`, `MEDIA_PROXY_ALLOWED_DOMAINS`, `ADMIN_EMAIL`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM` | No: `Save only` |
+| `cb-tomelloso-api` | Auto-Deploy | `On Commit` | `Off` | No |
+| `cb-tomelloso-web` | Health Check Path | vacío | `/api/health` | Sí: deploy del mismo commit, `Live` en 21,6 s |
+| `cb-tomelloso-web` | Variables nuevas | ninguna | `NODE_VERSION=22.23.4`, `SSR_TIMEOUT=8000` | No: `Save only` |
+| `cb-tomelloso-web` | Auto-Deploy | `On Commit` | `Off` | No |
+
+No se modificaron `STRIPE_*`, `JWT_*`, `DB_*`, `TZ` ni `DB_TIMEZONE`. Las variables guardadas con `Save only` no entran en vigor hasta el próximo despliegue. `MAIL_USER` y `MAIL_PASS` quedaron sin crear: las introduce el usuario.
 
 ---
 
@@ -240,17 +255,20 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 
 ---
 
-## 9. Pendiente de verificar (no cubierto aquí)
+## 9. Pendientes y decisiones
 
 | Punto | Clasificación |
 | --- | --- |
 | Migraciones y e2e contra MySQL 8.4 real | **PENDIENTE EN MYSQL 8.4** (solo MariaDB 12.3.2 local) |
 | Pago real con Stripe (`sk_live_`) y webhook firmado en Render | **PENDIENTE EN PRODUCCIÓN** |
-| Envío real de correo SMTP (y variables `MAIL_*` en Render) | **PENDIENTE EN PRODUCCIÓN** |
+| Envío real de correo SMTP: faltan `MAIL_USER` y `MAIL_PASS` en el panel (el resto de `MAIL_*` ya está configurado) | **PENDIENTE DE ACCIÓN DEL USUARIO** |
 | Importación real de Instagram en Render | **PENDIENTE EN PRODUCCIÓN** |
 | Cabeceras CSP/HSTS servidas por Render tras el próximo deploy | **PENDIENTE EN PRODUCCIÓN** |
 | Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **PENDIENTE DE ACCIÓN DEL USUARIO** |
-| Sincronización de `render.yaml` con el panel (Blueprint o ajuste manual) | **PENDIENTE DE DECISIÓN** |
+| `render.yaml` frente al panel | **DECIDIDO**: el panel es la fuente de verdad; `render.yaml` queda como documentación |
+| Despliegue del código de `chore/audit-hardening` (Bloque H) | **PENDIENTE DE CONFIRMACIÓN** |
+| Reactivar Auto-Deploy en ambos servicios tras verificar el despliegue | **PENDIENTE** |
+| 40 vulnerabilidades moderadas de producción en el backend (cadena `@nestjs-modules/mailer` → `mjml`/`juice` → `css-what`) | **DOCUMENTADO**: solo hay fix con `--force` (cambio breaking) |
 
 ---
 
@@ -259,9 +277,10 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 ```text
 1. Backup BD
 2. Migraciones (si hay)
-3. Deploy backend  -> /api/v1/health 200 ok/database ok
-4. Deploy frontend -> /api/health 200
+3. Deploy backend (Manual Deploy; Auto-Deploy Off) -> /api/v1/health 200 ok/database ok
+4. Deploy frontend (Manual Deploy) -> /api/health 200
 5. smoke-test.js (9/9)
 6. Logs sin ERROR/SSL + navegador 5 rutas sin errores
 7. Rollback = Deploys -> despliegue anterior -> Rollback
+8. Reactivar Auto-Deploy en ambos servicios
 ```
