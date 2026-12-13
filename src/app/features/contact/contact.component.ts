@@ -1,12 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, PLATFORM_ID, inject, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { isPlatformBrowser } from '@angular/common';
 import { Title, Meta } from '@angular/platform-browser';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatTabsModule } from '@angular/material/tabs';
 import { FormGroup, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { debounceTime, finalize } from 'rxjs';
+import { catchError, debounceTime, finalize, of } from 'rxjs';
 import { ContactService } from '../../core/services/contact.service';
 import { ApiService } from '../../core/services/api.service';
 import { environment } from '../../../environments/environment';
@@ -30,11 +31,18 @@ export class ContactComponent implements OnInit {
   private meta = inject(Meta);
   private contactService = inject(ContactService);
   private api = inject(ApiService);
+  private destroyRef = inject(DestroyRef);
+  private platformId = inject(PLATFORM_ID);
 
   readonly isSubmitted = signal(false);
   readonly isMemberSubmitted = signal(false);
-  readonly isSending = signal(false);
-  readonly errorMessage = signal('');
+  readonly isSendingContact = signal(false);
+  readonly isSendingMember = signal(false);
+  readonly contactError = signal('');
+  readonly memberError = signal('');
+
+  private readonly contactSuccessTitle = viewChild<ElementRef<HTMLElement>>('contactSuccessTitle');
+  private readonly memberSuccessTitle = viewChild<ElementRef<HTMLElement>>('memberSuccessTitle');
 
   readonly contactForm = new FormGroup({
     name: new FormControl('', [Validators.required, Validators.minLength(2)]),
@@ -48,7 +56,6 @@ export class ContactComponent implements OnInit {
     email: new FormControl('', [Validators.required, Validators.email]),
     phone: new FormControl(''),
     category: new FormControl('adulto', [Validators.required]),
-    message: new FormControl('')
   });
 
   readonly nameError = signal('');
@@ -109,21 +116,25 @@ export class ContactComponent implements OnInit {
   }
 
   onSubmitContact(): void {
-    if (this.isSending()) return;
+    if (this.isSendingContact()) return;
     if (this.contactForm.valid) {
-      this.isSending.set(true);
-      this.errorMessage.set('');
+      this.isSendingContact.set(true);
+      this.contactError.set('');
       const { name, email, subject, message } = this.contactForm.value;
       this.contactService.sendMessage({ name: name!, email: email!, subject: subject!, message: message! })
-        .pipe(finalize(() => this.isSending.set(false)))
-        .subscribe({
-          next: () => {
+        .pipe(
+          catchError(() => of(null)),
+          finalize(() => this.isSendingContact.set(false)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe((result) => {
+          if (result !== null) {
             this.isSubmitted.set(true);
             this.contactForm.reset({ subject: 'general' });
-          },
-          error: () => {
-            this.errorMessage.set('Error al enviar el mensaje. Inténtalo de nuevo más tarde.');
-          },
+            this.focusHeading(() => this.contactSuccessTitle());
+          } else {
+            this.contactError.set('Error al enviar el mensaje. Inténtalo de nuevo más tarde.');
+          }
         });
     } else {
       this.contactForm.markAllAsTouched();
@@ -131,30 +142,40 @@ export class ContactComponent implements OnInit {
   }
 
   onSubmitMember(): void {
-    if (this.isSending()) return;
+    if (this.isSendingMember()) return;
     if (this.memberForm.valid) {
-      this.isSending.set(true);
-      this.errorMessage.set('');
+      this.isSendingMember.set(true);
+      this.memberError.set('');
       const { name, email, phone, category } = this.memberForm.value;
+      // joinedAt lo fija el backend (fecha real de alta); no se envía.
       this.api.post<{ id: number }>('members', {
         name: name!,
         email: email!,
         phone: phone || undefined,
         memberType: category!,
-        joinedAt: new Date().toISOString().split('T')[0],
-      }).pipe(finalize(() => this.isSending.set(false)))
-        .subscribe({
-          next: () => {
+      }).pipe(
+          catchError(() => of(null)),
+          finalize(() => this.isSendingMember.set(false)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe((result) => {
+          if (result !== null) {
             this.isMemberSubmitted.set(true);
             this.memberForm.reset({ category: 'adulto' });
-          },
-          error: () => {
-            this.errorMessage.set('Error al enviar la solicitud. Inténtalo de nuevo más tarde.');
-          },
+            this.focusHeading(() => this.memberSuccessTitle());
+          } else {
+            this.memberError.set('Error al enviar la solicitud. Inténtalo de nuevo más tarde.');
+          }
         });
     } else {
       this.memberForm.markAllAsTouched();
     }
+  }
+
+  private focusHeading(get: () => ElementRef<HTMLElement> | undefined): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    // Lee la referencia tras el render del @if para mover el foco.
+    setTimeout(() => get()?.nativeElement.focus(), 0);
   }
 
   showFieldError(controlName: string): boolean {

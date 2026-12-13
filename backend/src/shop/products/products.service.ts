@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Product } from './entities/product.entity';
@@ -19,7 +19,10 @@ export class ProductsService {
     page?: number;
     limit?: number;
   }): Promise<{ products: Product[]; total: number; pages: number }> {
-    const { categorySlug, featured, search, page = 1, limit = 12 } = options || {};
+    const { categorySlug, featured, search } = options || {};
+    // page/limit saneados: sin tope un ?limit=1000000 cargaría la tabla.
+    const page = Math.max(1, Math.floor(Number(options?.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(options?.limit) || 12)));
 
     const qb = this.productRepo.createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'cat')
@@ -32,9 +35,13 @@ export class ProductsService {
       qb.andWhere('p.isFeatured = :featured', { featured });
     }
     if (search) {
+      // LIKE y JSON_CONTAINS con caracteres escapados: usamos ESCAPE '!' para
+      // evitar ambigüedades de `\` en literales SQL de MariaDB/MySQL.
+      const like = `%${search.replace(/[!%_]/g, m => `!${m}`)}%`;
+      const tag = search.toLowerCase().replace(/[\\"]/g, m => `\\${m}`);
       qb.andWhere(
-        '(p.name LIKE :s OR p.description LIKE :s OR JSON_CONTAINS(p.tags, :sTag, "$"))',
-        { s: `%${search}%`, sTag: `"${search.toLowerCase()}"` }
+        "(p.name LIKE :s ESCAPE '!' OR p.description LIKE :s ESCAPE '!' OR JSON_CONTAINS(p.tags, :sTag, '$'))",
+        { s: like, sTag: `"${tag}"` }
       );
     }
 
@@ -77,16 +84,30 @@ export class ProductsService {
   }
 
   async create(dto: CreateProductDto): Promise<Product> {
-    const product = this.productRepo.create(dto as any);
-    const saved = await this.productRepo.save(product);
-    return Array.isArray(saved) ? saved[0] : saved;
+    try {
+      const product = this.productRepo.create(dto as any);
+      const saved = await this.productRepo.save(product);
+      return Array.isArray(saved) ? saved[0] : saved;
+    } catch (e: any) {
+      if (e?.errno === 1062 || e?.code === 'ER_DUP_ENTRY') {
+        throw new ConflictException('Slug de producto duplicado');
+      }
+      throw e;
+    }
   }
 
   async update(id: number, dto: UpdateProductDto): Promise<Product> {
     const product = await this.findOne(id);
     Object.assign(product, dto);
-    const saved = await this.productRepo.save(product);
-    return Array.isArray(saved) ? saved[0] : saved;
+    try {
+      const saved = await this.productRepo.save(product);
+      return Array.isArray(saved) ? saved[0] : saved;
+    } catch (e: any) {
+      if (e?.errno === 1062 || e?.code === 'ER_DUP_ENTRY') {
+        throw new ConflictException('Slug de producto duplicado');
+      }
+      throw e;
+    }
   }
 
   async remove(id: number): Promise<void> {

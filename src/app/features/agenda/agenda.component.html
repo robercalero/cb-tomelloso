@@ -21,7 +21,7 @@
           </button>
         </div>
         <div class="filter-buttons">
-          @for (comp of competitionTypes; track comp) {
+          @for (comp of competitionTypes(); track comp) {
             <button
               mat-stroked-button
               [class.active]="filterTeam() === (comp === 'Todas' ? null : comp)"
@@ -38,7 +38,7 @@
           <!-- Calendar View -->
           <div class="calendar-view">
             <div class="calendar-header">
-              <h2 class="calendar-month">{{ currentMonthYear }}</h2>
+              <h2 class="calendar-month">{{ currentMonthYear() }}</h2>
             </div>
             <div class="calendar-weekdays">
               @for (day of ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']; track day) {
@@ -52,7 +52,7 @@
                   <span class="day-number">{{ day }}</span>
                   @for (match of dayMatches; track match.id) {
                     <div class="day-match" [class.match-home]="match.isHome">
-                      {{ match.awayTeam }}
+                      {{ match.isHome ? match.awayTeam : '@ ' + match.homeTeam }}
                     </div>
                   }
                 </div>

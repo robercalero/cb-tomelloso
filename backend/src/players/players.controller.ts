@@ -22,7 +22,7 @@ export class PlayersController {
   @Get(':id')
   @ApiOperation({ summary: 'Obtener jugador por ID' })
   findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.playersService.findOne(id);
+    return this.playersService.findOnePublic(id);
   }
 
   @Post()

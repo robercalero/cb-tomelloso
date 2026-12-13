@@ -24,7 +24,7 @@ export class MediaService implements OnModuleInit {
           \`data\` MEDIUMBLOB NOT NULL,
           \`mimeType\` VARCHAR(50) NOT NULL,
           \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
       this.logger.log('Tabla `media` creada correctamente');
     }

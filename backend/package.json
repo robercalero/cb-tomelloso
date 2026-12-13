@@ -6,7 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "engines": {
-    "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
+    "node": "^22.13.0 || >=24.11.0"
   },
   "scripts": {
     "build": "nest build",
@@ -20,21 +20,29 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "routes:admin": "node scripts/list-admin-endpoints.js",
+    "db:status": "node ../database/migrate.js --status",
+    "db:dry-run": "node ../database/migrate.js --dry-run",
+    "db:migrate": "node ../database/migrate.js --apply",
+    "db:check": "node ../database/check-schema.js",
+    "db:check:duplicates": "node ../database/check-schema.js --duplicates",
+    "db:mysql:up": "docker compose -f ../database/docker-compose.test.yml up -d --wait",
+    "db:mysql:down": "docker compose -f ../database/docker-compose.test.yml down -v"
   },
   "dependencies": {
-    "@nestjs-modules/mailer": "^2.3.6",
+    "@nestjs-modules/mailer": "^4.0.0",
     "@nestjs/axios": "^4.0.1",
     "@nestjs/cache-manager": "^3.1.2",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.4",
-    "@nestjs/core": "^11.0.1",
+    "@nestjs/core": "^11.1.24",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/swagger": "^11.4.4",
     "@nestjs/throttler": "^6.5.0",
-    "@nestjs/typeorm": "^11.0.1",
+    "@nestjs/typeorm": "^11.0.3",
     "bcrypt": "^6.0.0",
     "cache-manager": "^7.2.8",
     "class-transformer": "^0.5.1",
@@ -44,17 +52,17 @@
     "handlebars": "^4.7.9",
     "helmet": "^8.2.0",
     "instagram-url-direct": "^2.0.7",
-    "mysql2": "^3.22.5",
-    "nodemailer": "^8.0.11",
+    "mysql2": "^3.26.4",
+    "nodemailer": "^10.6.6",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "sharp": "^0.35.1",
-    "stripe": "^22.2.0",
+    "stripe": "^22.6.2",
     "swagger-ui-express": "^5.0.1",
-    "typeorm": "^1.0.0"
+    "typeorm": "^1.1.4"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -66,7 +74,7 @@
     "@types/compression": "^1.8.1",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^22.20.7",
     "@types/passport-jwt": "^4.0.1",
     "@types/passport-local": "^1.0.38",
     "@types/supertest": "^7.0.0",
@@ -74,7 +82,7 @@
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",
     "globals": "^17.0.0",
-    "jest": "^30.0.0",
+    "jest": "^29.7.0",
     "prettier": "^3.4.2",
     "source-map-support": "^0.5.21",
     "supertest": "^7.0.0",
@@ -84,6 +92,26 @@
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.20.0"
+  },
+  "overrides": {
+    "minimatch@3.1.5": {
+      "brace-expansion": "1.1.22"
+    },
+    "@nestjs-modules/mailer": {
+      "glob": "15.0.3"
+    },
+    "mjml": {
+      "glob": "15.0.3",
+      "minimatch": "11.0.12",
+      "editorconfig": "4.0.3"
+    },
+    "js-beautify": {
+      "glob": "15.0.3",
+      "editorconfig": "4.0.3"
+    },
+    "editorconfig": {
+      "minimatch": "11.0.12"
+    }
   },
   "jest": {
     "moduleFileExtensions": [

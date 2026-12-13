@@ -20,6 +20,17 @@ export class MatchCardComponent {
     return m.isHome ? m.scoreHome > m.scoreAway : m.scoreAway > m.scoreHome;
   });
 
+  /** 'YYYY-MM-DD' (DATE) como día local: el pipe date lo lee en UTC y
+   * desplaza el día en zonas UTC+X. 'HH:mm:ss' → 'HH:mm'. */
+  protected toLocalDate(iso: string): Date {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+  }
+
+  protected shortTime(t: string | null | undefined): string {
+    return (t || '').slice(0, 5);
+  }
+
   handleClick(): void {
     this.onMatchClick.emit(this.match());
   }

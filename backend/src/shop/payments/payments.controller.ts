@@ -1,6 +1,6 @@
-import { Controller, Post, Get, Body, Req, Headers, Logger, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Get, Body, Req, Headers, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags } from '@nestjs/swagger';
 import { PaymentsService } from './payments.service';
 import { OrdersService } from '../orders/orders.service';
@@ -10,8 +10,6 @@ import { CheckoutDto } from './dto/checkout.dto';
 @ApiTags('shop / payments')
 @Controller('shop/payments')
 export class PaymentsController {
-  private readonly logger = new Logger(PaymentsController.name);
-
   constructor(
     private readonly paymentsService: PaymentsService,
     private readonly ordersService: OrdersService,
@@ -22,51 +20,52 @@ export class PaymentsController {
   @Post('checkout')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   async createCheckout(@Body() dto: CheckoutDto) {
+    const cart = await this.cartService.getCart(dto.sessionId);
+    if (cart.length === 0) {
+      throw new BadRequestException('El carrito está vacío');
+    }
+
+    const orderItems = cart.map(item => ({
+      productId: item.product.id,
+      quantity: item.quantity,
+      size: item.size || undefined,
+      color: item.color || undefined,
+    }));
+
+    const order = await this.ordersService.create({
+      ...dto,
+      items: orderItems,
+      sessionId: dto.sessionId,
+    } as any);
+
+    const stripeItems = cart.map(item => ({
+      name: item.product.name,
+      price: Number(item.product.price),
+      quantity: item.quantity,
+      image: (item.product.images as string[])?.[0] || undefined,
+    }));
+
+    const baseUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:4200');
+
     try {
-      const cart = await this.cartService.getCart(dto.sessionId);
-      if (cart.length === 0) {
-        return { error: 'El carrito está vacío' };
-      }
-
-      const orderItems = cart.map(item => ({
-        productId: item.product.id,
-        quantity: item.quantity,
-        size: item.size || undefined,
-        color: item.color || undefined,
-      }));
-
-      const order = await this.ordersService.create({
-        ...dto,
-        items: orderItems,
-        sessionId: dto.sessionId,
-      } as any);
-
-      const stripeItems = cart.map(item => ({
-        name: item.product.name,
-        price: Number(item.product.price),
-        quantity: item.quantity,
-        image: (item.product.images as string[])?.[0] || undefined,
-      }));
-
-      const baseUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:4200');
-
       const result = await this.paymentsService.createCheckoutSession({
         items: stripeItems,
         sessionId: dto.sessionId,
         orderId: order.id,
-        successUrl: `${baseUrl}/tienda/pedido/${order.orderNumber}`,
+        successUrl: `${baseUrl}/tienda/pedido/${order.orderNumber}?email=${encodeURIComponent(dto.shippingEmail)}`,
         cancelUrl: `${baseUrl}/tienda/checkout`,
       });
 
       return result;
-    } catch (e: any) {
-      this.logger.error(`Checkout error: ${e.message}`, e.stack);
-      return { error: `Error al procesar el pago: ${e.message}` };
+    } catch (e) {
+      // Evita pedidos huérfanos: si Stripe falla, cancela el pedido recién creado
+      await this.ordersService.updateStatus(order.id, 'cancelled').catch(() => {});
+      throw e;
     }
   }
 
   @Post('webhook')
-  @SkipThrottle()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   async handleWebhook(
     @Req() req: { rawBody?: Buffer },
     @Headers('stripe-signature') signature: string,
@@ -76,7 +75,12 @@ export class PaymentsController {
       throw new BadRequestException('Missing webhook payload or signature');
     }
 
-    const event = this.paymentsService.constructEvent(payload, signature);
+    let event;
+    try {
+      event = this.paymentsService.constructEvent(payload, signature);
+    } catch {
+      throw new BadRequestException('Invalid webhook signature');
+    }
 
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object as Record<string, unknown>;
@@ -91,6 +95,7 @@ export class PaymentsController {
           Number(orderId),
           session.id as string,
           session.payment_intent as string,
+          typeof session.amount_total === 'number' ? session.amount_total : undefined,
         );
       }
     }

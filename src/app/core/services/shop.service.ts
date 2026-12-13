@@ -86,12 +86,6 @@ export class ShopService {
     );
   }
 
-  createOrder(sessionId: string, form: CheckoutForm): Observable<Order | null> {
-    return this.api.post<Order>('shop/orders', { ...form, sessionId }).pipe(
-      catchError(() => of(null))
-    );
-  }
-
   createCheckoutSession(data: {
     sessionId: string;
     form: CheckoutForm;
@@ -104,14 +98,16 @@ export class ShopService {
     );
   }
 
-  getOrderByNumber(orderNumber: string): Observable<Order | null> {
-    return this.api.get<Order>(`shop/orders/${orderNumber}`).pipe(
+  getOrderByNumber(orderNumber: string, email?: string): Observable<Order | null> {
+    const q = email ? `?email=${encodeURIComponent(email)}` : '';
+    return this.api.get<Order>(`shop/orders/${orderNumber}${q}`).pipe(
       catchError(() => of(null))
     );
   }
 
-  getOrderByStripeSession(stripeSessionId: string): Observable<Order | null> {
-    return this.api.get<Order>(`shop/orders/by-stripe-session/${stripeSessionId}`).pipe(
+  getOrderByStripeSession(stripeSessionId: string, email?: string): Observable<Order | null> {
+    const q = email ? `?email=${encodeURIComponent(email)}` : '';
+    return this.api.get<Order>(`shop/orders/by-stripe-session/${stripeSessionId}${q}`).pipe(
       catchError(() => of(null))
     );
   }

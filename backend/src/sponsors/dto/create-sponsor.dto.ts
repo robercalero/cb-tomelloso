@@ -1,4 +1,4 @@
-import { IsString, IsEnum, IsOptional, IsBoolean, IsNumber, IsEmail, Length } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsBoolean, IsNumber, IsEmail, Min, Max, Length } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { SponsorTier } from '../entities/sponsor.entity';
 
@@ -45,5 +45,7 @@ export class CreateSponsorDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(255)
   sortOrder?: number;
 }

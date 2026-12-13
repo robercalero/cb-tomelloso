@@ -1,5 +1,14 @@
-import { ChangeDetectionStrategy, Component, signal, computed, inject, PLATFORM_ID, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal, computed, inject, PLATFORM_ID, OnInit, DestroyRef } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
+
+// Evento del prompt de instalacion PWA (no existe en lib.dom como tipo).
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+const DISMISS_KEY = 'pwa_banner_dismissed_at';
+const DISMISS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Component({
   selector: 'app-pwa-install-banner',
@@ -8,15 +17,15 @@ import { isPlatformBrowser } from '@angular/common';
     @if (showBanner()) {
       <div class="pwa-banner" role="banner" aria-label="Instalar aplicación">
         <div class="pwa-banner__content">
-          <img src="assets/icons/icon-72x72.svg" alt="CB Tomelloso" class="pwa-banner__icon" />
+          <img src="assets/icons/icon-72x72.svg" alt="CB Tomelloso" class="pwa-banner__icon" width="40" height="40" loading="lazy" />
           <div class="pwa-banner__text">
             <strong>Instala la app del CB Tomelloso</strong>
             <span>Acceso rápido desde tu móvil</span>
           </div>
         </div>
         <div class="pwa-banner__actions">
-          <button class="pwa-banner__btn pwa-banner__btn--install" (click)="install()">Instalar</button>
-          <button class="pwa-banner__btn pwa-banner__btn--dismiss" (click)="dismiss()" aria-label="Cerrar">✕</button>
+          <button type="button" class="pwa-banner__btn pwa-banner__btn--install" (click)="install()">Instalar</button>
+          <button type="button" class="pwa-banner__btn pwa-banner__btn--dismiss" (click)="dismiss()" aria-label="Cerrar aviso de instalación">✕</button>
         </div>
       </div>
     }
@@ -49,34 +58,65 @@ import { isPlatformBrowser } from '@angular/common';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PwaInstallBannerComponent implements OnInit {
-  private deferredPrompt = signal<any>(null);
+  private deferredPrompt = signal<BeforeInstallPromptEvent | null>(null);
   private dismissed = signal(false);
   readonly showBanner = computed(() => this.deferredPrompt() !== null && !this.dismissed());
   private platformId = inject(PLATFORM_ID);
+  private destroyRef = inject(DestroyRef);
+
+  private onBeforeInstallPrompt = (e: Event): void => {
+    e.preventDefault();
+    this.dismissed.set(this.isDismissedRecently());
+    this.deferredPrompt.set(e as BeforeInstallPromptEvent);
+  };
+
+  private onAppInstalled = (): void => {
+    this.deferredPrompt.set(null);
+  };
 
   ngOnInit(): void {
-    if (isPlatformBrowser(this.platformId)) {
-      window.addEventListener('beforeinstallprompt', (e: Event) => {
-        e.preventDefault();
-        this.deferredPrompt.set(e);
-      });
-      window.addEventListener('appinstalled', () => {
-        this.deferredPrompt.set(null);
-      });
-    }
+    if (!isPlatformBrowser(this.platformId)) return;
+    try {
+      if (this.isDismissedRecently()) {
+        this.dismissed.set(true);
+      }
+    } catch { /* almacenamiento no disponible: se muestra con normalidad */ }
+    window.addEventListener('beforeinstallprompt', this.onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', this.onAppInstalled);
+    // Remueve los handlers al destruir el componente.
+    this.destroyRef.onDestroy(() => {
+      window.removeEventListener('beforeinstallprompt', this.onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', this.onAppInstalled);
+    });
   }
 
   install(): void {
     const prompt = this.deferredPrompt();
     if (!prompt) return;
-    prompt.prompt();
-    prompt.userChoice.then(() => this.deferredPrompt.set(null));
+    void prompt.prompt();
+    void prompt.userChoice.then(() => this.deferredPrompt.set(null));
   }
 
   dismiss(): void {
     this.dismissed.set(true);
     if (isPlatformBrowser(this.platformId)) {
-      try { localStorage.setItem('pwa_banner_dismissed', Date.now().toString()); } catch {}
+      try { localStorage.setItem(DISMISS_KEY, Date.now().toString()); } catch { /* sin almacenamiento */ }
+    }
+  }
+
+  private isDismissedRecently(): boolean {
+    try {
+      const raw = localStorage.getItem(DISMISS_KEY);
+      // Compatibilidad con la bandera antigua (sin fecha): respeta el descarte.
+      if (raw === null) {
+        const legacy = localStorage.getItem('pwa_banner_dismissed');
+        return legacy !== null;
+      }
+      const dismissedAt = Number(raw);
+      if (!Number.isFinite(dismissedAt)) return true;
+      return Date.now() - dismissedAt < DISMISS_TTL_MS;
+    } catch {
+      return false;
     }
   }
 }

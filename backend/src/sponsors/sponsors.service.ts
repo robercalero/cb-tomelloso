@@ -25,6 +25,12 @@ export class SponsorsService {
     return sponsor;
   }
 
+  async findOnePublic(id: number): Promise<Sponsor> {
+    const sponsor = await this.findOne(id);
+    if (!sponsor.isActive) throw new NotFoundException(`Patrocinador con id ${id} no encontrado`);
+    return sponsor;
+  }
+
   async create(dto: CreateSponsorDto): Promise<Sponsor> {
     const sponsor = this.sponsorRepo.create(dto);
     return this.sponsorRepo.save(sponsor);

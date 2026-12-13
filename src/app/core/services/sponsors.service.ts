@@ -25,11 +25,15 @@ export class SponsorsService {
       this._sponsors.set(cached);
     }
 
-    this.api.get<Sponsor[]>('sponsors').pipe(
-      retry({
-        count: 3,
-        delay: (_, retryCount) => timer(RETRY_DELAYS[retryCount - 1] ?? 15000),
-      }),
+    const req$ = this.api.get<Sponsor[]>('sponsors');
+    // En SSR no reintentar: 30 s de retries tumbarían el render del servidor.
+    const withRetry$ = isPlatformBrowser(this.platformId)
+      ? req$.pipe(retry({
+          count: 3,
+          delay: (_, retryCount) => timer(RETRY_DELAYS[retryCount - 1] ?? 15000),
+        }))
+      : req$;
+    withRetry$.pipe(
       tap(s => this.saveToCache(s)),
       catchError(() => of(this._sponsors())),
       takeUntilDestroyed(this.destroyRef),

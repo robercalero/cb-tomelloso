@@ -1,13 +1,16 @@
-import { ChangeDetectionStrategy, Component, inject, signal, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, PLATFORM_ID, inject, signal, computed } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { Router, ActivatedRoute } from '@angular/router';
 import { toSignal, toObservable } from '@angular/core/rxjs-interop';
-import { of } from 'rxjs';
-import { switchMap, debounceTime, tap, catchError } from 'rxjs/operators';
+import { of, timer } from 'rxjs';
+import { switchMap, debounce, tap, catchError } from 'rxjs/operators';
 import { Title, Meta } from '@angular/platform-browser';
 import { ShopService } from '../../../../core/services/shop.service';
 import { ProductCardComponent } from '../../../../shared/components/product-card/product-card.component';
 import { Product } from '../../../../models/shop.model';
 import { CartStore } from '../../../../core/services/cart.store';
 import { environment } from '../../../../../environments/environment';
+import { shopFetchDelayMs } from '../../utils/shop-load-policy';
 
 @Component({
   selector: 'app-shop-home',
@@ -29,11 +32,11 @@ import { environment } from '../../../../../environments/environment';
                  class="filter-search__input" />
         </div>
         <div class="filter-categories">
-          <button class="filter-cat"
+          <button type="button" class="filter-cat"
                   [class.filter-cat--active]="!selectedCategory()"
                   (click)="selectCategory(null)">Todos</button>
           @for (cat of categories(); track cat.id) {
-            <button class="filter-cat"
+            <button type="button" class="filter-cat"
                     [class.filter-cat--active]="selectedCategory() === cat.slug"
                     (click)="selectCategory(cat.slug)">
               {{ cat.name }}
@@ -50,7 +53,7 @@ import { environment } from '../../../../../environments/environment';
         } @else if (products().length === 0) {
           <div class="shop__empty">
             <p>No hay productos disponibles con los filtros seleccionados.</p>
-            <button (click)="resetFilters()" class="btn-reset">Ver todos</button>
+            <button type="button" (click)="resetFilters()" class="btn-reset">Ver todos</button>
           </div>
         } @else {
           @for (product of products(); track product.id) {
@@ -63,11 +66,17 @@ import { environment } from '../../../../../environments/environment';
       </div>
 
       @if (totalPages() > 1) {
-        <nav class="shop__pagination">
+        <nav class="shop__pagination" aria-label="Paginación de productos">
           @for (page of pagesArray(); track page) {
-            <button class="page-btn"
-                    [class.page-btn--active]="currentPage() === page"
-                    (click)="goToPage(page)">{{ page }}</button>
+            @if (page === '…') {
+              <span class="page-ellipsis" aria-hidden="true">…</span>
+            } @else {
+              <button type="button" class="page-btn"
+                      [class.page-btn--active]="currentPage() === page"
+                      [attr.aria-label]="'Ir a la página ' + page"
+                      [attr.aria-current]="currentPage() === page ? 'page' : null"
+                      (click)="goToPage(page)">{{ page }}</button>
+            }
           }
         </nav>
       }
@@ -147,6 +156,11 @@ import { environment } from '../../../../../environments/environment';
       background: white; cursor: pointer; font-weight: 600;
     }
     .page-btn--active { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+    .page-ellipsis {
+      width: 40px; height: 40px; display: inline-flex;
+      align-items: center; justify-content: center;
+      color: var(--color-text-muted); font-weight: 700;
+    }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -155,13 +169,16 @@ export class ShopHomeComponent {
   private cartStore = inject(CartStore);
   private title = inject(Title);
   private meta = inject(Meta);
+  private router = inject(Router);
+  private route = inject(ActivatedRoute);
+  private platformId = inject(PLATFORM_ID);
 
   readonly categories = this.shopService.categories;
 
   readonly selectedCategory = signal<string | null>(null);
   readonly searchQuery = signal<string>('');
   readonly currentPage = signal<number>(1);
-  readonly isLoading = signal<boolean>(false);
+  readonly isLoading = signal<boolean>(true);
 
   private readonly filters = computed(() => ({
     category: this.selectedCategory() ?? undefined,
@@ -172,11 +189,19 @@ export class ShopHomeComponent {
 
   private readonly response = toSignal(
     toObservable(this.filters).pipe(
-      debounceTime(300),
+      // Carga inicial y filtros de categoría/página: inmediatos para que el
+      // SSR incluya los productos. Solo la búsqueda escrita espera 300 ms.
+      debounce(f => {
+        const delay = shopFetchDelayMs(f);
+        return delay > 0 ? timer(delay) : of(0);
+      }),
       tap(() => this.isLoading.set(true)),
       switchMap(f => this.shopService.getProducts(f).pipe(
         tap(() => this.isLoading.set(false)),
-        catchError(() => of({ products: [] as Product[], total: 0, pages: 0 })),
+        catchError(() => {
+          this.isLoading.set(false);
+          return of({ products: [] as Product[], total: 0, pages: 0 });
+        }),
       )),
     ),
     { initialValue: { products: [] as Product[], total: 0, pages: 0 } }
@@ -185,36 +210,85 @@ export class ShopHomeComponent {
   readonly products = computed(() => this.response().products);
   readonly totalPages = computed(() => this.response().pages);
 
-  readonly pagesArray = computed(() => {
-    const pages = this.totalPages();
-    return Array.from({ length: pages }, (_, i) => i + 1);
+  readonly pagesArray = computed<(number | string)[]>(() => {
+    const total = this.totalPages();
+    const current = this.currentPage();
+    if (total <= 7) {
+      return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    // Patron 1 … p-1 p p+1 … N con ellipsis.
+    const pages = new Set<number>([1, 2, current - 1, current, current + 1, total - 1, total]);
+    const sorted = [...pages].filter(p => p >= 1 && p <= total).sort((a, b) => a - b);
+    const out: (number | string)[] = [];
+    let prev = 0;
+    for (const p of sorted) {
+      if (prev && p - prev > 1) out.push('…');
+      out.push(p);
+      prev = p;
+    }
+    return out;
   });
 
   constructor() {
     this.title.setTitle(`Tienda Oficial — ${environment.titleSuffix}`);
     this.meta.updateTag({ name: 'description', content: 'Tienda oficial del CB Tomelloso. Camisetas, equipaciones y merchandising del club.' });
 
+    // Hidrata filtros desde la URL (deep-linking / back button).
+    const qp = this.route.snapshot.queryParamMap;
+    const qPage = Number(qp.get('page'));
+    if (Number.isFinite(qPage) && qPage >= 1) this.currentPage.set(Math.floor(qPage));
+    const qSearch = qp.get('search');
+    if (qSearch) this.searchQuery.set(qSearch);
+    const qCat = qp.get('category');
+    if (qCat) this.selectedCategory.set(qCat);
+
     this.shopService.loadCategories();
+  }
+
+  private syncQueryParams(): void {
+    const queryParams: Record<string, string | number | null> = {
+      page: this.currentPage() > 1 ? this.currentPage() : null,
+      search: this.searchQuery() || null,
+      category: this.selectedCategory() ?? null,
+    };
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      replaceUrl: true,
+    });
+  }
+
+  private scrollToTop(): void {
+    if (isPlatformBrowser(this.platformId)) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   selectCategory(slug: string | null): void {
     this.selectedCategory.set(slug);
     this.currentPage.set(1);
+    this.syncQueryParams();
   }
 
   onSearch(event: Event): void {
     this.searchQuery.set((event.target as HTMLInputElement).value);
     this.currentPage.set(1);
+    this.syncQueryParams();
   }
 
-  goToPage(page: number): void {
+  goToPage(page: number | string): void {
+    if (typeof page !== 'number') return;
+    if (page === this.currentPage()) return;
     this.currentPage.set(page);
+    this.syncQueryParams();
+    this.scrollToTop();
   }
 
   resetFilters(): void {
     this.selectedCategory.set(null);
     this.searchQuery.set('');
     this.currentPage.set(1);
+    this.syncQueryParams();
   }
 
   onAddToCart(event: { productId: number; quantity: number }): void {

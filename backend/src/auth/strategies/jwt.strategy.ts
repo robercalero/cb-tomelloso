@@ -13,12 +13,15 @@ export interface JwtPayload {
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
-    private readonly configService: ConfigService,
+    configService: ConfigService,
     private readonly usersService: UsersService,
   ) {
     const jwtSecret = configService.get<string>('JWT_SECRET');
     if (!jwtSecret) {
       throw new Error('JWT_SECRET no está definido en las variables de entorno');
+    }
+    if (!configService.get<string>('JWT_REFRESH_SECRET')) {
+      throw new Error('JWT_REFRESH_SECRET no está definido en las variables de entorno');
     }
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),

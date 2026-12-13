@@ -2,3 +2,5 @@
 node_modules/
 dist/
 *.log
+*.err
+.dev-backend.pid

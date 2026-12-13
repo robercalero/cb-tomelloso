@@ -8,6 +8,7 @@ export class DateFormatPipe implements PipeTransform {
   transform(value: Date | string | undefined, format: 'short' | 'long' | 'day-month' = 'short'): string {
     if (!value) return '';
     const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
     switch (format) {
       case 'long':
         return date.toLocaleDateString('es-ES', {

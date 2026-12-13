@@ -195,11 +195,16 @@
     margin-bottom: var(--spacing-md);
   }
 
-  h3 {
+  h2, h3 {
     font-family: var(--font-heading);
     font-weight: 700;
     font-size: 1.5rem;
     margin: 0 0 var(--spacing-sm);
+  }
+
+  .success-title:focus {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 4px;
   }
 
   p {

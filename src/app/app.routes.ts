@@ -39,6 +39,11 @@ export const routes: Routes = [
     title: 'Contacto - CB Tomelloso',
   },
   {
+    path: 'legal',
+    loadComponent: () => import('./features/legal/legal.component').then(m => m.LegalComponent),
+    title: 'Aviso legal - CB Tomelloso',
+  },
+  {
     path: 'noticia/:slug',
     loadComponent: () => import('./features/news-detail/news-detail.component').then(m => m.NewsDetailComponent),
     title: 'Noticia - CB Tomelloso',

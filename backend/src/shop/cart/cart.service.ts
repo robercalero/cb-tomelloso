@@ -14,7 +14,16 @@ export class CartService {
     private readonly productRepo: Repository<Product>,
   ) {}
 
+  /** Evita enumeración de carritos con IDs triviales (el frontend
+   * genera UUID v4 o `cart-<ts>-<rand>` de 20+ chars). */
+  private assertSessionId(sessionId: string): void {
+    if (typeof sessionId !== 'string' || sessionId.length < 12 || sessionId.length > 100) {
+      throw new BadRequestException('Identificador de carrito no válido');
+    }
+  }
+
   async getCart(sessionId: string): Promise<CartItem[]> {
+    this.assertSessionId(sessionId);
     return this.cartRepo.find({
       where: { sessionId },
       relations: { product: { category: true } },
@@ -23,6 +32,7 @@ export class CartService {
   }
 
   async addItem(sessionId: string, dto: AddToCartDto): Promise<CartItem> {
+    this.assertSessionId(sessionId);
     const product = await this.productRepo.findOne({
       where: { id: dto.productId, isActive: true },
     });
@@ -48,7 +58,11 @@ export class CartService {
     const existing = await this.cartRepo.findOne({ where });
 
     if (existing) {
-      existing.quantity += dto.quantity;
+      const newQty = existing.quantity + dto.quantity;
+      if (product.stock < newQty) {
+        throw new BadRequestException(`Solo quedan ${product.stock} unidades disponibles`);
+      }
+      existing.quantity = newQty;
       const saved = await this.cartRepo.save(existing);
       return this.cartRepo.findOneOrFail({
         where: { id: saved.id },
@@ -71,22 +85,38 @@ export class CartService {
   }
 
   async updateItem(sessionId: string, itemId: number, quantity: number): Promise<CartItem | null> {
-    const item = await this.cartRepo.findOne({ where: { id: itemId, sessionId } });
+    this.assertSessionId(sessionId);
+    const item = await this.cartRepo.findOne({
+      where: { id: itemId, sessionId },
+      relations: { product: true },
+    });
     if (!item) throw new NotFoundException('Ítem del carrito no encontrado');
     if (quantity <= 0) {
       await this.cartRepo.remove(item);
       return null;
     }
+    if (!item.product || !item.product.isActive) {
+      throw new NotFoundException('Producto no encontrado');
+    }
+    if (item.product.stock < quantity) {
+      throw new BadRequestException(`Solo quedan ${item.product.stock} unidades disponibles`);
+    }
     item.quantity = quantity;
-    return this.cartRepo.save(item);
+    await this.cartRepo.save(item);
+    return this.cartRepo.findOneOrFail({
+      where: { id: item.id },
+      relations: { product: { category: true } },
+    });
   }
 
   async removeItem(sessionId: string, itemId: number): Promise<void> {
+    this.assertSessionId(sessionId);
     const item = await this.cartRepo.findOne({ where: { id: itemId, sessionId } });
     if (item) await this.cartRepo.remove(item);
   }
 
   async clearCart(sessionId: string): Promise<void> {
+    this.assertSessionId(sessionId);
     await this.cartRepo.delete({ sessionId });
   }
 

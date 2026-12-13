@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Body, Param, Patch, Delete, UseGuards, ParseIntPipe, HttpCode, HttpStatus } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { MembersService } from './members.service';
 import { CreateMemberDto } from './dto/create-member.dto';
@@ -31,6 +32,7 @@ export class MembersController {
   }
 
   @Post()
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitud de socio (público)' })
   create(@Body() dto: CreateMemberDto) {
     return this.membersService.create(dto);

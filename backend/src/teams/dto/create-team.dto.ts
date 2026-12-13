@@ -1,4 +1,4 @@
-import { IsString, IsEnum, IsOptional, IsBoolean, Length } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsBoolean, Length, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { TeamCategory } from '../entities/team.entity';
 
@@ -8,8 +8,8 @@ export class CreateTeamDto {
   @Length(1, 100)
   name: string;
 
-  @ApiProperty({ enum: ['Senior Autonómica', 'Junior U19', 'Júnior', 'Cadete', 'Infantil', 'Alevín', 'Benjamín', 'Minibasket'] })
-  @IsEnum(['Senior Autonómica', 'Junior U19', 'Júnior', 'Cadete', 'Infantil', 'Alevín', 'Benjamín', 'Minibasket'])
+  @ApiProperty({ enum: ['Senior Autonómica', 'Senior Zonal', 'Junior U19', 'Júnior', 'Cadete', 'Infantil', 'Alevín', 'Benjamín', 'Minibasket'] })
+  @IsEnum(['Senior Autonómica', 'Senior Zonal', 'Junior U19', 'Júnior', 'Cadete', 'Infantil', 'Alevín', 'Benjamín', 'Minibasket'])
   category: TeamCategory;
 
   @ApiProperty({ example: '2025/2026' })
@@ -26,6 +26,12 @@ export class CreateTeamDto {
   @IsOptional()
   @IsString()
   assistantCoach?: string;
+
+  @ApiPropertyOptional({ example: '/images/equipo-presentacion.jpg' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  photoUrl?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

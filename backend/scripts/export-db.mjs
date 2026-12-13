@@ -1,9 +1,17 @@
 import mysql from 'mysql2/promise';
 import fs from 'fs';
 
-const [,, pw, output] = process.argv;
+// GUARDA: exporta la BD de PRODUCCIÓN (Aiven). Requiere ALLOW_AIVEN=true.
+// La password via variable (DB_PASSWORD) en vez de argv: no queda en `ps`/historial.
+if (process.env.ALLOW_AIVEN !== 'true') {
+  console.error('BLOQUEADO: exporta ALLOW_AIVEN=true para confirmar que quieres leer Aiven.');
+  process.exit(1);
+}
+
+const output = process.argv[2];
+const pw = process.env.DB_PASSWORD;
 if (!pw || !output) {
-  console.error('Uso: node scripts/export-db.mjs <DB_PASSWORD> <output.sql>');
+  console.error('Uso: DB_PASSWORD=xxx ALLOW_AIVEN=true node scripts/export-db.mjs <output.sql>');
   process.exit(1);
 }
 
@@ -50,10 +58,12 @@ for (const table of tableNames) {
     const values = columns.map(col => {
       const v = row[col];
       if (v === null || v === undefined) return 'NULL';
+      if (Buffer.isBuffer(v)) return `X'${v.toString('hex')}'`;
       if (v instanceof Date) return "'" + v.toISOString().slice(0, 19).replace('T', ' ') + "'";
-      if (typeof v === 'number') return String(v);
-      // Escape single quotes, backslashes, etc.
-      const escaped = String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      if (typeof v === 'number' || typeof v === 'bigint') return String(v);
+      if (typeof v === 'boolean') return v ? '1' : '0';
+      // Escape backslash, comilla simple, \n, \r y \0 (válidos en string MySQL).
+      const escaped = String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\0/g, '\\0');
       return "'" + escaped + "'";
     });
     lines.push(`INSERT INTO \`${table}\` (${colList}) VALUES (${values.join(', ')});`);

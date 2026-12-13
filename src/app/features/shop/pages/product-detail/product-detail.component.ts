@@ -1,17 +1,20 @@
-import { ChangeDetectionStrategy, Component, inject, signal, computed, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal, computed, OnInit, DestroyRef } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CurrencyPipe } from '@angular/common';
 import { Title, Meta } from '@angular/platform-browser';
 import { of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ShopService } from '../../../../core/services/shop.service';
 import { CartStore } from '../../../../core/services/cart.store';
 import { Product, ProductColor } from '../../../../models/shop.model';
 import { SizeSelectorComponent } from '../../../../shared/components/size-selector/size-selector.component';
+import { ImgFallbackDirective } from '../../../../shared/directives/img-fallback.directive';
 import { ColorSelectorComponent } from '../../../../shared/components/color-selector/color-selector.component';
 import { QuantityInputComponent } from '../../../../shared/components/quantity-input/quantity-input.component';
 import { environment } from '../../../../../environments/environment';
 import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
+import { setCanonical } from '../../../../core/utils/canonical.utils';
 
 @Component({
   selector: 'app-product-detail',
@@ -19,6 +22,7 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
   imports: [
     RouterLink, CurrencyPipe,
     SizeSelectorComponent, ColorSelectorComponent, QuantityInputComponent,
+    ImgFallbackDirective,
   ],
   template: `
     @if (product(); as p) {
@@ -26,16 +30,17 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
         <div class="product-detail__gallery">
           <div class="gallery-main">
             @if (images().length > 1) {
-              <button class="gallery-arrow gallery-arrow--prev"
+              <button type="button" class="gallery-arrow gallery-arrow--prev"
                       (click)="prevImage()"
                       aria-label="Imagen anterior">&lsaquo;</button>
             }
             <img [src]="currentImage() || placeholder"
                  [alt]="p.name"
                  class="gallery-main__img"
-                 loading="lazy" />
+                 loading="lazy"
+                 appImgFallback />
             @if (images().length > 1) {
-              <button class="gallery-arrow gallery-arrow--next"
+              <button type="button" class="gallery-arrow gallery-arrow--next"
                       (click)="nextImage()"
                       aria-label="Imagen siguiente">&rsaquo;</button>
             }
@@ -43,7 +48,7 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
           @if (images().length > 1) {
             <div class="gallery-dots">
               @for (img of images(); track img; let i = $index) {
-                <button class="gallery-dot"
+                <button type="button" class="gallery-dot"
                         [class.gallery-dot--active]="i === selectedImageIndex()"
                         (click)="goToImage(i)"
                         [attr.aria-label]="'Imagen ' + (i + 1)"></button>
@@ -60,7 +65,7 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
 
           <div class="product-detail__price">
             <span class="price-current">{{ p.price | currency:'EUR':'symbol':'1.2-2':'es' }}</span>
-            @if (p.comparePrice) {
+            @if (p.comparePrice && p.comparePrice > p.price) {
               <span class="price-original">{{ p.comparePrice | currency:'EUR':'symbol':'1.2-2':'es' }}</span>
               <span class="price-badge">-{{ discountPercent() }}%</span>
             }
@@ -110,7 +115,7 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
             }
           </p>
 
-          <button class="btn-add-to-cart"
+          <button type="button" class="btn-add-to-cart"
                   [disabled]="p.stock === 0 || isAddingToCart()"
                   (click)="addToCart()">
             @if (isAddingToCart()) {
@@ -119,6 +124,9 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
               Añadir al carrito
             }
           </button>
+          @if (cartError()) {
+            <p class="product-detail__cart-error" role="alert">{{ cartError() }}</p>
+          }
         </div>
       </div>
     } @else if (isLoading()) {
@@ -235,6 +243,7 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
     .product-detail__colors,
     .product-detail__quantity { margin-bottom: 1.25rem; }
     .product-detail__stock { font-size: 0.9rem; font-weight: 600; padding: 0.5rem 0; margin-bottom: 1rem; }
+    .product-detail__cart-error { font-size: 0.9rem; color: var(--color-error); margin-top: 0.5rem; }
     .stock--low { color: var(--color-error); }
     .btn-add-to-cart {
       width: 100%; padding: 1rem;
@@ -256,17 +265,19 @@ import { PRODUCT_PLACEHOLDER } from '../../../../shared/utils/placeholder';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProductDetailComponent implements OnInit {
-  private route = inject(ActivatedRoute);
+   private route = inject(ActivatedRoute);
   private shopService = inject(ShopService);
   private cartStore = inject(CartStore);
   private title = inject(Title);
   private meta = inject(Meta);
+  private destroyRef = inject(DestroyRef);
 
   readonly selectedSize = signal<string | null>(null);
   readonly selectedColor = signal<ProductColor | null>(null);
   readonly selectedImageIndex = signal<number>(0);
   readonly quantity = signal<number>(1);
   readonly isAddingToCart = signal<boolean>(false);
+  readonly cartError = signal<string>('');
   readonly isLoading = signal(true);
   readonly product = signal<Product | null>(null);
 
@@ -274,20 +285,34 @@ export class ProductDetailComponent implements OnInit {
 
   readonly currentImage = computed(() => {
     const imgs = this.images();
-    const idx = this.selectedImageIndex();
-    return imgs.length > 0 ? imgs[idx] : null;
+    if (imgs.length === 0) return null;
+    const idx = Math.min(this.selectedImageIndex(), imgs.length - 1);
+    return imgs[idx];
   });
 
   protected readonly placeholder = PRODUCT_PLACEHOLDER;
 
   readonly discountPercent = computed(() => {
     const p = this.product();
-    if (!p?.comparePrice) return 0;
-    return Math.round((1 - p.price / p.comparePrice) * 100);
+    if (!p?.comparePrice || p.comparePrice <= p.price) return 0;
+    return Math.max(0, Math.round((1 - p.price / p.comparePrice) * 100));
   });
 
   ngOnInit(): void {
-    const slug = this.route.snapshot.paramMap.get('slug');
+    // paramMap (no snapshot): al navegar tienda/a → tienda/b se reutiliza
+    // la instancia y hay que recargar + resetear selección.
+    this.route.paramMap.pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(params => this.loadBySlug(params.get('slug')));
+  }
+
+  private loadBySlug(slug: string | null): void {
+    this.isLoading.set(true);
+    this.product.set(null);
+    this.selectedSize.set(null);
+    this.selectedColor.set(null);
+    this.selectedImageIndex.set(0);
+    this.quantity.set(1);
     if (!slug) {
       this.isLoading.set(false);
       return;
@@ -297,6 +322,7 @@ export class ProductDetailComponent implements OnInit {
         this.isLoading.set(false);
         return of(null);
       }),
+      takeUntilDestroyed(this.destroyRef),
     ).subscribe(p => {
       if (p) {
         this.product.set(p);
@@ -304,6 +330,7 @@ export class ProductDetailComponent implements OnInit {
         this.selectedColor.set(p.colors?.[0] ?? null);
         this.title.setTitle(`${p.name} — ${environment.titleSuffix}`);
         this.meta.updateTag({ name: 'description', content: p.description || '' });
+        setCanonical(`/tienda/${slug}`);
       }
       this.isLoading.set(false);
     });
@@ -326,24 +353,44 @@ export class ProductDetailComponent implements OnInit {
   }
 
   onColorSelected(color: ProductColor): void {
+    // No se mueve la galería: el orden de `images` no correlaciona
+    // con el de `colors` y saltaba a fotos incorrectas.
     this.selectedColor.set(color);
-    const colors = this.product()?.colors ?? [];
-    const colorIdx = colors.findIndex(c => c.name === color.name && c.hex === color.hex);
-    if (colorIdx >= 0 && colorIdx < this.images().length) {
-      this.selectedImageIndex.set(colorIdx);
-    }
   }
 
   addToCart(): void {
     const p = this.product();
-    if (!p) return;
+    if (!p || this.isAddingToCart()) return;
+    // Talla obligatoria si el producto define tallas.
+    if ((p.sizes?.length ?? 0) > 0 && !this.selectedSize()) {
+      this.cartError.set('Selecciona una talla antes de añadir al carrito.');
+      return;
+    }
+    this.cartError.set('');
     this.isAddingToCart.set(true);
-    this.cartStore.addItem(
-      p.id,
-      this.quantity(),
-      this.selectedSize() || undefined,
-      this.selectedColor()?.name || undefined,
-    );
-    setTimeout(() => this.isAddingToCart.set(false), 500);
+    // CartStore.addItem es fire-and-forget (void) y no se puede suscribir;
+    // usamos ShopService.addToCart (Observable) y sincronizamos el store.
+    this.shopService.addToCart(this.cartStore.sessionId(), {
+      productId: p.id,
+      quantity: this.quantity(),
+      size: this.selectedSize() || undefined,
+      color: this.selectedColor()?.name || undefined,
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (added) => {
+        this.isAddingToCart.set(false);
+        if (added) {
+          this.cartStore.loadCart();
+          this.cartStore.openCart();
+        } else {
+          this.cartError.set('No se pudo añadir al carrito. Inténtalo de nuevo.');
+        }
+      },
+      error: () => {
+        this.isAddingToCart.set(false);
+        this.cartError.set('No se pudo añadir al carrito. Inténtalo de nuevo.');
+      },
+    });
   }
 }

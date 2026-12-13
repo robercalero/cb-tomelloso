@@ -16,7 +16,7 @@ export class ContactService {
   ) {}
 
   async findAll(isRead?: boolean): Promise<ContactMessage[]> {
-    const where: any = {};
+    const where: any = { isActive: true };
     if (isRead !== undefined) where.isRead = isRead;
     return this.contactRepo.find({
       where,
@@ -25,7 +25,7 @@ export class ContactService {
   }
 
   async findOne(id: number): Promise<ContactMessage> {
-    const message = await this.contactRepo.findOne({ where: { id } });
+    const message = await this.contactRepo.findOne({ where: { id, isActive: true } });
     if (!message) throw new NotFoundException(`Mensaje con id ${id} no encontrado`);
     return message;
   }
@@ -54,6 +54,6 @@ export class ContactService {
 
   async remove(id: number): Promise<void> {
     await this.findOne(id);
-    await this.contactRepo.delete(id);
+    await this.contactRepo.update(id, { isActive: false });
   }
 }

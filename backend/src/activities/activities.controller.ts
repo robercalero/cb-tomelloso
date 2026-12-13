@@ -21,7 +21,7 @@ export class ActivitiesController {
   @Get(':id')
   @ApiOperation({ summary: 'Obtener actividad por ID' })
   findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.activitiesService.findOne(id);
+    return this.activitiesService.findOnePublic(id);
   }
 
   @Post()

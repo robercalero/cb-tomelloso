@@ -25,6 +25,9 @@ export class ContactMessage {
   @Column({ name: 'is_read', default: false })
   isRead: boolean;
 
+  @Column({ name: 'is_active', default: true })
+  isActive: boolean;
+
   @Column({ name: 'replied_at', type: 'timestamp', nullable: true })
   repliedAt: Date | null;
 

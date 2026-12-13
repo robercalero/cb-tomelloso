@@ -88,6 +88,25 @@ img {
   letter-spacing: 0.5px;
 }
 
+/* View transitions: fundido suave entre rutas (~200ms, compositor). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: ease;
+}
+::view-transition-old(root) {
+  animation-name: vt-fade-out;
+}
+::view-transition-new(root) {
+  animation-name: vt-fade-in;
+}
+@keyframes vt-fade-out {
+  to { opacity: 0; }
+}
+@keyframes vt-fade-in {
+  from { opacity: 0; }
+}
+
 /* Print styles */
 @media print {
   app-navbar, app-footer, .page-hero, .cta-section, .btn-pay,

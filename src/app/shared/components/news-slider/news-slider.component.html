@@ -6,8 +6,8 @@
   [attr.aria-live]="isPaused() ? 'polite' : 'off'"
   (mouseenter)="onMouseEnter()"
   (mouseleave)="onMouseLeave()"
-  (touchstart.passive)="onTouchStart($any($event))"
-  (touchend.passive)="onTouchEnd($any($event))"
+  (touchstart.passive)="onTouchStart($event)"
+  (touchend.passive)="onTouchEnd($event)"
   (keydown)="onKeydown($event)"
   tabindex="0"
 >

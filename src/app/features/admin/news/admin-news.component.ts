@@ -20,7 +20,7 @@ import { News, NewsListResponse } from '../../../models/news.model';
       </div>
 
       <div class="page__filters">
-        <select [value]="selectedCategory()" (change)="selectedCategory.set($any($event.target).value)">
+        <select [value]="selectedCategory()" (change)="onCategoryChange($event)">
           <option value="">Todas las categorías</option>
           @for (cat of categories(); track cat) {
             <option [value]="cat">{{ cat }}</option>
@@ -132,6 +132,11 @@ export class AdminNewsComponent {
     this.loadNews();
   }
 
+  onCategoryChange(event: Event): void {
+    const el = event.target as HTMLSelectElement | null;
+    this.selectedCategory.set(el?.value ?? '');
+  }
+
   private loadNews(): void {
     this.api.get<NewsListResponse>('news', { page: 1, limit: 50, isPublished: 'all' }).pipe(
       catchError(() => of({ data: [], total: 0, page: 1, limit: 50 })),
@@ -152,6 +157,7 @@ export class AdminNewsComponent {
   deleteNews(item: News): void {
     if (!confirm(`¿Eliminar "${item.title}"?`)) return;
     this.api.delete<void>(`news/${item.id}`).pipe(
+      catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({ next: () => this.loadNews() });
   }

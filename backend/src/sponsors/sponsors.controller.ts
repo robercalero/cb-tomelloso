@@ -21,7 +21,7 @@ export class SponsorsController {
   @Get(':id')
   @ApiOperation({ summary: 'Obtener patrocinador por ID' })
   findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.sponsorsService.findOne(id);
+    return this.sponsorsService.findOnePublic(id);
   }
 
   @Post()

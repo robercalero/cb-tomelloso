@@ -3,19 +3,21 @@ import { RouterLink } from '@angular/router';
 import { CurrencyPipe } from '@angular/common';
 import { Product } from '../../../models/shop.model';
 import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
+import { ImgFallbackDirective } from '../../directives/img-fallback.directive';
 
 @Component({
   selector: 'app-product-card',
   standalone: true,
-  imports: [RouterLink, CurrencyPipe],
+  imports: [RouterLink, CurrencyPipe, ImgFallbackDirective],
   template: `
     <article class="product-card">
       <a [routerLink]="'/tienda/' + product().slug" class="product-card__link">
         <img [src]="(product().images ?? [])[0] || placeholder"
-             [alt]="product().name"
-             class="product-card__image"
-             fetchpriority="auto"
-             [loading]="priority() === 'high' ? 'eager' : 'lazy'" />
+              [alt]="product().name"
+              class="product-card__image"
+              fetchpriority="auto"
+              [loading]="priority() === 'high' ? 'eager' : 'lazy'"
+              appImgFallback />
       </a>
       <div class="product-card__body">
         @if (product().category) {
@@ -28,7 +30,7 @@ import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
           <span class="product-card__price">
             {{ product().price | currency:'EUR':'symbol':'1.2-2':'es' }}
           </span>
-          @if (product().comparePrice) {
+          @if (product().comparePrice && product().comparePrice! > product().price) {
             <span class="product-card__compare">
               {{ product().comparePrice | currency:'EUR':'symbol':'1.2-2':'es' }}
             </span>
@@ -37,7 +39,7 @@ import { PRODUCT_PLACEHOLDER } from '../../utils/placeholder';
             </span>
           }
         </div>
-        <button class="product-card__cta"
+        <button type="button" class="product-card__cta"
                 [disabled]="product().stock === 0"
                 (click)="onAddToCart($event)">
           @if (product().stock > 0) {
@@ -128,8 +130,8 @@ export class ProductCardComponent {
 
   readonly discountPercent = computed(() => {
     const p = this.product();
-    if (!p.comparePrice) return 0;
-    return Math.round((1 - p.price / p.comparePrice) * 100);
+    if (!p.comparePrice || p.comparePrice <= p.price) return 0;
+    return Math.max(0, Math.round((1 - p.price / p.comparePrice) * 100));
   });
 
   onAddToCart(event: Event): void {

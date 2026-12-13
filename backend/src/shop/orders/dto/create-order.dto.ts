@@ -1,15 +1,15 @@
-import { IsString, IsNumber, IsOptional, IsArray, IsEmail, Min, Length, ValidateNested } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsArray, IsEmail, Min, Max, Length, ArrayMinSize, ArrayMaxSize, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class OrderItemDto {
   @IsNumber() @Type(() => Number) productId: number;
-  @IsNumber() @Min(1) @Type(() => Number) quantity: number;
+  @IsNumber() @Min(1) @Max(99) @Type(() => Number) quantity: number;
   @IsOptional() @IsString() size?: string;
   @IsOptional() @IsString() color?: string;
 }
 
 export class CreateOrderDto {
-  @IsArray() @ValidateNested({ each: true }) @Type(() => OrderItemDto)
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => OrderItemDto)
   items: OrderItemDto[];
 
   @IsString() @Length(2, 100) shippingName: string;

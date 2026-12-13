@@ -37,8 +37,10 @@ export class ContactController {
   @Roles('admin')
   @ApiBearerAuth()
   @ApiOperation({ summary: '[Admin] Ver detalle de mensaje' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.contactService.markAsRead(id).then(() => this.contactService.findOne(id));
+  async findOne(@Param('id', ParseIntPipe) id: number) {
+    const message = await this.contactService.findOne(id);
+    await this.contactService.markAsRead(id);
+    return message;
   }
 
   @Delete(':id')

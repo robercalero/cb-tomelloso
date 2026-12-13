@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProductCategory } from './entities/product-category.entity';
@@ -30,13 +30,27 @@ export class ProductCategoriesService {
   }
 
   async create(data: Partial<ProductCategory>): Promise<ProductCategory> {
-    return this.repo.save(this.repo.create(data));
+    try {
+      return await this.repo.save(this.repo.create(data));
+    } catch (e: any) {
+      if (e?.errno === 1062 || e?.code === 'ER_DUP_ENTRY') {
+        throw new ConflictException('Slug de categoría duplicado');
+      }
+      throw e;
+    }
   }
 
   async update(id: number, data: Partial<ProductCategory>): Promise<ProductCategory> {
     const category = await this.findOne(id);
     Object.assign(category, data);
-    return this.repo.save(category);
+    try {
+      return await this.repo.save(category);
+    } catch (e: any) {
+      if (e?.errno === 1062 || e?.code === 'ER_DUP_ENTRY') {
+        throw new ConflictException('Slug de categoría duplicado');
+      }
+      throw e;
+    }
   }
 
   async remove(id: number): Promise<void> {

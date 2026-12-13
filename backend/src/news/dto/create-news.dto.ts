@@ -1,4 +1,4 @@
-import { IsString, IsEnum, IsOptional, IsBoolean, IsNumber, Length } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsBoolean, IsNumber, IsDateString, Length } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { NewsCategory } from '../entities/news.entity';
 
@@ -8,9 +8,9 @@ export class CreateNewsDto {
   @IsNumber()
   authorId?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ example: '2025-09-01T12:00:00.000Z' })
   @IsOptional()
-  @IsString()
+  @IsDateString()
   publishedAt?: string;
 
   @ApiProperty({ example: 'Gran victoria del senior en Puertollano' })

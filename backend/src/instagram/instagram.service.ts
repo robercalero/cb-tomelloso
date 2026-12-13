@@ -5,9 +5,14 @@ import { Repository } from 'typeorm';
 import { News } from '../news/entities/news.entity';
 import { MediaService } from '../media/media.service';
 
-const PROXY_PATH_ID = '/api/v1/media/proxy?id=';
-const PROXY_PATH_URL = '/api/v1/media/proxy?url=';
-const INSTAGRAM_URL = 'https://www.instagram.com';
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function slugify(text: string): string {
   return text
@@ -23,6 +28,8 @@ function slugify(text: string): string {
 export class InstagramService {
   private readonly logger = new Logger(InstagramService.name);
   private readonly baseUrl: string;
+  private readonly proxyPathId: string;
+  private readonly proxyPathUrl: string;
 
   constructor(
     @InjectRepository(News)
@@ -31,10 +38,22 @@ export class InstagramService {
     private readonly configService: ConfigService,
   ) {
     this.baseUrl = this.configService.get<string>('BASE_URL', 'http://localhost:3000');
+    const apiPrefix = (this.configService.get<string>('API_PREFIX', 'api/v1') || 'api/v1').replace(/^\/+|\/+$/g, '');
+    this.proxyPathId = `${this.baseUrl}/${apiPrefix}/media/proxy?id=`;
+    this.proxyPathUrl = `${this.baseUrl}/${apiPrefix}/media/proxy?url=`;
   }
 
   async importFromUrl(url: string): Promise<News> {
-    const cleanUrl = url.split('?')[0];
+    let parsed: URL;
+    try {
+      parsed = new URL(url.split('?')[0]);
+    } catch {
+      throw new BadRequestException('URL no válida');
+    }
+    if (!['instagram.com', 'www.instagram.com'].includes(parsed.hostname)) {
+      throw new BadRequestException('Solo se aceptan URLs de instagram.com');
+    }
+    const cleanUrl = parsed.toString();
     const existing = await this.newsRepo.findOne({ where: { sourceUrl: cleanUrl } });
     if (existing) {
       throw new ConflictException(`Esta publicación ya fue importada como "${existing.title}"`);
@@ -56,8 +75,9 @@ export class InstagramService {
     const lines = caption.split('\n').filter(Boolean);
     const title = this.extractTitle(caption, lines) || 'Publicación de Instagram';
     const excerpt = caption.slice(0, 500);
-    const content = caption
-      ? `<p>${caption.replace(/\n/g, '</p><p>')}</p>`
+    const safeCaption = escapeHtml(caption);
+    const content = safeCaption
+      ? `<p>${safeCaption.replace(/\n/g, '</p><p>')}</p>`
       : '<p>Publicación de Instagram</p>';
 
     const mediaDetails = result.media_details || [];
@@ -77,23 +97,27 @@ export class InstagramService {
           },
         });
         clearTimeout(timeout);
-        if (!resp.ok) return `${this.baseUrl}${PROXY_PATH_URL}${encodeURIComponent(rawUrl)}`;
+        if (!resp.ok) return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         const contentLength = resp.headers.get('content-length');
         if (contentLength && parseInt(contentLength, 10) > MAX_IMAGE_SIZE) {
           this.logger.warn(`Imagen demasiado grande (${contentLength} bytes): ${rawUrl}`);
-          return `${this.baseUrl}${PROXY_PATH_URL}${encodeURIComponent(rawUrl)}`;
+          return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         }
         const buffer = Buffer.from(await resp.arrayBuffer());
         if (buffer.length > MAX_IMAGE_SIZE) {
           this.logger.warn(`Imagen demasiado grande tras descarga (${buffer.length} bytes): ${rawUrl}`);
-          return `${this.baseUrl}${PROXY_PATH_URL}${encodeURIComponent(rawUrl)}`;
+          return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
         }
-        const contentType = resp.headers.get('content-type') || 'image/jpeg';
-        const ext = contentType.split('/').pop() || 'jpg';
+        const contentType = resp.headers.get('content-type') || '';
+        if (!contentType.startsWith('image/')) {
+          this.logger.warn(`Tipo no imagen (${contentType}): ${rawUrl}`);
+          return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
+        }
+        const ext = contentType.split('/').pop()?.split(';')[0] || 'jpg';
         const media = await this.mediaService.saveImage(`instagram.${ext}`, buffer, contentType);
-        return `${this.baseUrl}${PROXY_PATH_ID}${media.id}`;
+        return `${this.proxyPathId}${media.id}`;
       } catch {
-        return `${this.baseUrl}${PROXY_PATH_URL}${encodeURIComponent(rawUrl)}`;
+        return `${this.proxyPathUrl}${encodeURIComponent(rawUrl)}`;
       }
     };
 
@@ -125,7 +149,7 @@ export class InstagramService {
       imageUrl,
       media,
       category: 'general',
-      source: 'instagram' as any,
+      source: 'instagram',
       sourceUrl: cleanUrl,
       isPublished: true,
       publishedAt: new Date(),

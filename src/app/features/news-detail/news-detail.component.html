@@ -28,7 +28,7 @@
       </div>
       @if (n.imageUrl) {
         <div class="news-image-container">
-          <img [src]="n.imageUrl" [alt]="n.title" class="news-image" width="1200" height="675" />
+          <img [src]="n.imageUrl" [alt]="n.title" class="news-image" width="1200" height="675" appImgFallback />
         </div>
       }
       <div class="news-content">
@@ -46,7 +46,7 @@
               @if (item.type === 'image' || !item.type) {
                 <div class="news-media-item" (click)="openLightbox(i)" role="button" tabindex="0"
                      (keydown.enter)="openLightbox(i)">
-                  <img [src]="item.thumbnail || item.url" [alt]="'Foto ' + (i + 1)" class="news-media-thumb" loading="lazy" />
+                  <img [src]="item.thumbnail || item.url" [alt]="'Foto ' + (i + 1)" class="news-media-thumb" loading="lazy" appImgFallback />
                   <div class="news-media-overlay">
                     <mat-icon>zoom_in</mat-icon>
                   </div>
@@ -55,7 +55,7 @@
               @if (item.type === 'video') {
                 <div class="news-media-item news-media-video" (click)="openLightbox(i)" role="button" tabindex="0"
                      (keydown.enter)="openLightbox(i)">
-                  <img [src]="item.thumbnail || item.url" [alt]="'Vídeo ' + (i + 1)" class="news-media-thumb" loading="lazy" />
+                  <img [src]="item.thumbnail || item.url" [alt]="'Vídeo ' + (i + 1)" class="news-media-thumb" loading="lazy" appImgFallback />
                   <div class="news-media-play">
                     <mat-icon>play_circle</mat-icon>
                   </div>
@@ -94,7 +94,7 @@
             <source [src]="media.url" type="video/mp4" />
           </video>
         } @else {
-          <img [src]="media.url" [alt]="'Imagen ' + (idx + 1) + ' de ' + lightboxMedia().length" class="lightbox-image" />
+          <img [src]="media.url" [alt]="'Imagen ' + (idx + 1) + ' de ' + lightboxMedia().length" class="lightbox-image" appImgFallback />
         }
         <div class="lightbox-counter" aria-live="polite">{{ idx + 1 }} / {{ lightboxMedia().length }}</div>
       }

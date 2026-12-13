@@ -1,5 +1,4 @@
 import { Injectable, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { Observable, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ApiService } from './api.service';
@@ -27,6 +26,4 @@ export class GalleryService {
       catchError(() => of([] as GalleryItem[]))
     );
   }
-
-  readonly gallery = toSignal(this.getGallery(), { initialValue: [] as GalleryItem[] });
 }

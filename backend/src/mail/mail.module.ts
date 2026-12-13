@@ -10,11 +10,13 @@ import { MailService } from './mail.service';
     MailerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
+      useFactory: (config: ConfigService) => {
+        const port = Number(config.get('MAIL_PORT', 587));
+        return {
         transport: {
           host: config.get<string>('MAIL_HOST', 'smtp.gmail.com'),
-          port: config.get<number>('MAIL_PORT', 587),
-          secure: false,
+          port,
+          secure: port === 465,
           auth: {
             user: config.get<string>('MAIL_USER', ''),
             pass: config.get<string>('MAIL_PASS', ''),
@@ -28,7 +30,8 @@ import { MailService } from './mail.service';
           adapter: new HandlebarsAdapter(),
           options: { strict: true },
         },
-      }),
+        };
+      },
     }),
   ],
   providers: [MailService],

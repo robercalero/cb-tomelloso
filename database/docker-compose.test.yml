@@ -1,0 +1,37 @@
+# MySQL 8.4.13 para pruebas de fidelidad con Aiven.
+#
+# La etiqueta 8.4.13 existe en Docker Hub y comparte digest con 8.4:
+#   https://hub.docker.com/v2/repositories/library/mysql/tags/8.4.13
+#   last_updated: 2026-12-08T02:02:58.386686Z
+#   digest: sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+#
+# Uso:
+#   docker compose -f database/docker-compose.test.yml up -d --wait
+#   docker compose -f database/docker-compose.test.yml down -v
+#
+# El puerto 3307 evita chocar con el MariaDB local (3306).
+# Los datos son efímeros (tmpfs): al bajar el contenedor se pierden.
+
+services:
+  mysql84:
+    image: mysql:8.4.13
+    container_name: cbtomelloso-mysql84-test
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-cbtomelloso_test_root}
+      MYSQL_DATABASE: cbtomelloso_test
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --sql-mode=${MYSQL_SQL_MODE:-REAL_AS_FLOAT,PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ONLY_FULL_GROUP_BY,ANSI,STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION}
+      - --default-time-zone=+00:00
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    tmpfs:
+      - /var/lib/mysql

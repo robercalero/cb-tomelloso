@@ -36,7 +36,7 @@ import { News } from '../../../models/news.model';
 
           <div class="form-group">
             <label for="slug">Slug <span class="required">*</span></label>
-            <input id="slug" [ngModel]="slug()" (ngModelChange)="slug.set($event)" name="slug" placeholder="Se genera automáticamente desde el título" />
+            <input id="slug" [ngModel]="slug()" (ngModelChange)="onSlugInput($event)" name="slug" placeholder="Se genera automáticamente desde el título" />
           </div>
 
           <div class="form-group">
@@ -178,24 +178,43 @@ export class AdminNewsFormComponent {
   readonly sourceUrl = signal('');
   readonly isPublished = signal(false);
   readonly publishedAt = signal('');
+  readonly slugTouched = signal(false);
 
-  private readonly newsSlug = this.route.snapshot.paramMap.get('slug');
+  private readonly newsSlug = signal<string | null>(null);
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
-    if (this.newsSlug && this.newsSlug !== 'nueva') {
+    this.destroyRef.onDestroy(() => clearTimeout(this.saveTimer));
+    // paramMap en vivo (no snapshot): si se navega de /editar/a a /editar/b
+    // con la misma instancia, hay que recargar la noticia.
+    this.route.paramMap.pipe(
+      takeUntilDestroyed(),
+    ).subscribe(params => this.loadBySlugParam(params.get('slug')));
+
+    effect(() => {
+      const title = this.title();
+      // Respeta la edicion manual del slug: solo autogenera si no se toco.
+      if (!this.editMode() && !this.slugTouched() && title && !this.slug()) {
+        this.slug.set(this.slugify(title));
+      }
+    });
+  }
+
+  onSlugInput(value: string): void {
+    this.slugTouched.set(true);
+    this.slug.set(value);
+  }
+
+  private loadBySlugParam(slug: string | null): void {
+    this.newsSlug.set(slug);
+    if (slug && slug !== 'nueva') {
       this.editMode.set(true);
       this.titleService.setTitle('Editar Noticia — Panel Admin');
       this.loadNews();
     } else {
+      this.editMode.set(false);
       this.titleService.setTitle('Nueva Noticia — Panel Admin');
     }
-
-    effect(() => {
-      const title = this.title();
-      if (!this.editMode() && title && !this.slug()) {
-        this.slug.set(this.slugify(title));
-      }
-    });
   }
 
   private slugify(text: string): string {
@@ -207,7 +226,7 @@ export class AdminNewsFormComponent {
 
   private loadNews(): void {
     this.loading.set(true);
-    this.api.get<News>(`news/${this.newsSlug}`).pipe(
+    this.api.get<News>(`news/${this.newsSlug()}`).pipe(
       catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(n => {
@@ -256,6 +275,18 @@ export class AdminNewsFormComponent {
 
     this.saving.set(true);
 
+    let publishedAt: string | undefined;
+    const rawDate = this.publishedAt();
+    if (rawDate) {
+      const parsed = new Date(rawDate);
+      if (Number.isNaN(parsed.getTime())) {
+        this.saving.set(false);
+        this.error.set('Fecha de publicación no válida');
+        return;
+      }
+      publishedAt = parsed.toISOString();
+    }
+
     const body: Record<string, unknown> = {
       title: this.title(),
       slug: this.slug(),
@@ -266,7 +297,7 @@ export class AdminNewsFormComponent {
       source: this.source() || undefined,
       sourceUrl: this.sourceUrl() || undefined,
       isPublished: this.isPublished(),
-      publishedAt: this.publishedAt() ? new Date(this.publishedAt()).toISOString() : undefined,
+      publishedAt,
     };
 
     const request = this.editMode()
@@ -285,7 +316,7 @@ export class AdminNewsFormComponent {
     ).subscribe(result => {
       if (result) {
         this.success.set('Noticia guardada correctamente');
-        setTimeout(() => this.router.navigate(['/admin/noticias']), 1200);
+        this.saveTimer = setTimeout(() => this.router.navigate(['/admin/noticias']), 1200);
       }
     });
   }

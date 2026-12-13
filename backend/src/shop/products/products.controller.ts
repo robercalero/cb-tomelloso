@@ -28,7 +28,7 @@ export class ProductsController {
   ): Promise<{ products: Product[]; total: number; pages: number }> {
     return this.service.findAll({
       categorySlug,
-      featured: featured === 'true' ? true : undefined,
+      featured: featured === 'true' ? true : featured === 'false' ? false : undefined,
       search,
       page: page || 1,
       limit: limit || 12,

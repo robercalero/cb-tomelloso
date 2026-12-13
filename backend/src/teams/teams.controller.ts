@@ -21,7 +21,7 @@ export class TeamsController {
   @Get(':id')
   @ApiOperation({ summary: 'Obtener equipo por ID con jugadores' })
   findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.teamsService.findOne(id);
+    return this.teamsService.findOnePublic(id);
   }
 
   @Post()

@@ -1,10 +1,13 @@
-import { IsString, IsEmail, IsEnum, IsOptional, IsBoolean, IsDateString, Length } from 'class-validator';
+import { IsString, IsEmail, IsEnum, IsOptional, IsBoolean, IsDateString, IsNumber, Length } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { MemberType } from '../entities/member.entity';
 
 export class CreateMemberDto {
-  @ApiPropertyOptional({ example: 1 })
+  @ApiPropertyOptional({ example: 1, description: 'Solo admin (PATCH): la solicitud pública lo ignora' })
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
   userId?: number;
 
   @ApiProperty({ example: 'María García' })
@@ -21,9 +24,9 @@ export class CreateMemberDto {
   @IsString()
   phone?: string;
 
-  @ApiPropertyOptional({ enum: ['adulto', 'juvenil', 'familia', 'honorario'] })
+  @ApiPropertyOptional({ enum: ['adulto', 'juvenil', 'familia', 'honorario', 'infantil', 'protector'] })
   @IsOptional()
-  @IsEnum(['adulto', 'juvenil', 'familia', 'honorario'])
+  @IsEnum(['adulto', 'juvenil', 'familia', 'honorario', 'infantil', 'protector'])
   memberType?: MemberType;
 
   @ApiPropertyOptional()

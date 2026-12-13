@@ -36,12 +36,14 @@ export class MailService {
   private readonly logger = new Logger(MailService.name);
 
   private readonly webUrl: string;
+  private readonly clubEmail: string;
 
   constructor(
     private readonly mailer: MailerService,
     private readonly config: ConfigService,
   ) {
     this.webUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:4200');
+    this.clubEmail = this.config.get<string>('ADMIN_EMAIL', 'admin@cbtomelloso.es');
   }
 
   private async sendWithRetry(mailOptions: any, retries = 3): Promise<void> {
@@ -71,7 +73,7 @@ export class MailService {
           totalAmount: order.totalAmount,
           shippingAddress: `${order.shippingAddress}, ${order.shippingCity}`,
           trackUrl: `${this.webUrl}/tienda/pedido/${order.orderNumber}`,
-          clubEmail: 'info@cbtomelloso.es',
+          clubEmail: this.clubEmail,
         },
       });
     } catch (err) {
@@ -126,7 +128,7 @@ export class MailService {
         context: {
           name,
           subject,
-          clubEmail: 'info@cbtomelloso.es',
+          clubEmail: this.clubEmail,
         },
       });
     } catch (err) {

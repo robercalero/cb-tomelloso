@@ -1,5 +1,12 @@
 import mysql from 'mysql2/promise';
 
+// GUARDA: este script ESCRIBE/DELETE en la BD de PRODUCCIÓN (Aiven).
+// Requiere confirmación explícita: ALLOW_AIVEN=true node scripts/seed-rosters.mjs <DB_PASSWORD>
+if (process.env.ALLOW_AIVEN !== 'true') {
+  console.error('BLOQUEADO: exporta ALLOW_AIVEN=true para confirmar que quieres modificar Aiven.');
+  process.exit(1);
+}
+
 const [,, pw] = process.argv;
 if (!pw) { console.error('Uso: node scripts/seed-rosters.mjs <DB_PASSWORD>'); process.exit(1); }
 

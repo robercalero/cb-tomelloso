@@ -21,7 +21,7 @@ export class News {
   @Column({ length: 500 })
   excerpt: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'longtext' })
   content: string;
 
   @Column({ type: 'enum', enum: ['resultado', 'club', 'cantera', 'evento', 'general'], default: 'general' })

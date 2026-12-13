@@ -4,11 +4,13 @@ import { InstagramService } from './instagram.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { IsString, IsNotEmpty } from 'class-validator';
+import { IsString, IsNotEmpty, IsUrl, MaxLength } from 'class-validator';
 
 export class ImportUrlDto {
   @IsString()
   @IsNotEmpty()
+  @IsUrl({ require_protocol: true })
+  @MaxLength(500)
   url: string;
 }
 

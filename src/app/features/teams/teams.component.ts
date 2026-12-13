@@ -3,7 +3,7 @@ import { Title, Meta } from '@angular/platform-browser';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatIconModule } from '@angular/material/icon';
 
-import { PlayersService, TEAM_CATEGORIES } from '../../core/services/players.service';
+import { PlayersService, SENIOR_CATEGORIES, JUNIOR_CATEGORIES, BASE_CATEGORIES } from '../../core/services/players.service';
 import { PlayerCardComponent } from '../../shared/components/player-card/player-card.component';
 import { MatchCardComponent } from '../../shared/components/match-card/match-card.component';
 import { MatchesService } from '../../core/services/matches.service';
@@ -37,13 +37,13 @@ export class TeamsComponent implements OnInit {
   readonly teamTabs = ['Senior Autonómica', 'Júnior', 'Categorías Base'];
 
   readonly seniorTeams = computed(() =>
-    this.teams().filter(t => t.category === TEAM_CATEGORIES.SENIOR)
+    this.teams().filter(t => SENIOR_CATEGORIES.includes(t.category))
   );
   readonly juniorTeams = computed(() =>
-    this.teams().filter(t => t.category === TEAM_CATEGORIES.JUNIOR)
+    this.teams().filter(t => JUNIOR_CATEGORIES.includes(t.category))
   );
   readonly baseTeams = computed(() =>
-    this.teams().filter(t => t.category === TEAM_CATEGORIES.BASE)
+    this.teams().filter(t => BASE_CATEGORIES.includes(t.category))
   );
 
   readonly tabTeams = computed(() => [
@@ -62,7 +62,14 @@ export class TeamsComponent implements OnInit {
 
   constructor() {
     effect(() => {
-      this.teams();
+      // Con hidratación, TransferState puede entregar los equipos antes de la
+      // primera ejecución del efecto. En ese caso hay que ocultar el esqueleto
+      // ya, sin esperar una segunda emisión que nunca llegará.
+      if (this.teams().length > 0) {
+        this.loadingResolved = true;
+        this.loadingTeams.set(false);
+        return;
+      }
       if (!this.loadingResolved) {
         this.loadingResolved = true;
         return;

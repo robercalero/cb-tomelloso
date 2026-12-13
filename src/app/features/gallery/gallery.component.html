@@ -37,8 +37,8 @@
                     tabindex="0"
                     (keydown.enter)="openLightbox(image)"
                   >
-                    @if (image.src) {
-                      <img [src]="image.src" [alt]="image.title" class="gallery-item-img" loading="lazy" width="400" height="300" />
+                      @if (image.src) {
+                        <img [src]="image.src" [alt]="image.title" class="gallery-item-img" loading="lazy" width="400" height="300" appImgFallback />
                     } @else {
                       <div class="gallery-item-bg" [style.background]="gradientColors[i % gradientColors.length]">
                         <mat-icon class="gallery-item-icon">photo_camera</mat-icon>
@@ -116,7 +116,7 @@
                     <a [routerLink]="['/noticia', post.slug]" class="instagram-card-link">
                       @if (post.src) {
                         <div class="instagram-card-img-wrapper">
-                          <img [src]="post.src" [alt]="post.title" class="instagram-card-img" loading="lazy" width="400" height="300" />
+                          <img [src]="post.src" [alt]="post.title" class="instagram-card-img" loading="lazy" width="400" height="300" appImgFallback />
                           @if (post.mediaCount > 1) {
                             <span class="instagram-card-media-count">
                               <mat-icon>collections</mat-icon>
@@ -187,7 +187,7 @@
         <mat-icon>close</mat-icon>
       </button>
       @if (img.src) {
-        <img [src]="img.src" [alt]="img.title" class="lightbox-image-full" loading="lazy" />
+        <img [src]="img.src" [alt]="img.title" class="lightbox-image-full" loading="lazy" appImgFallback />
       } @else {
         <div class="lightbox-image" style="background: linear-gradient(135deg, #1B8A3D, #D4A017)">
           <mat-icon class="lightbox-icon">photo</mat-icon>

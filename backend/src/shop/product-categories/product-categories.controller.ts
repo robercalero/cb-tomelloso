@@ -2,6 +2,8 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards, ParseIntP
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { ProductCategoriesService } from './product-categories.service';
 import { ProductCategory } from './entities/product-category.entity';
+import { CreateCategoryDto } from './dto/create-category.dto';
+import { UpdateCategoryDto } from './dto/update-category.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
@@ -25,16 +27,16 @@ export class ProductCategoriesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin', 'editor')
   @ApiBearerAuth()
-  create(@Body() data: Partial<ProductCategory>): Promise<ProductCategory> {
-    return this.service.create(data);
+  create(@Body() dto: CreateCategoryDto): Promise<ProductCategory> {
+    return this.service.create(dto);
   }
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin', 'editor')
   @ApiBearerAuth()
-  update(@Param('id', ParseIntPipe) id: number, @Body() data: Partial<ProductCategory>): Promise<ProductCategory> {
-    return this.service.update(id, data);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCategoryDto): Promise<ProductCategory> {
+    return this.service.update(id, dto);
   }
 
   @Delete(':id')

@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS `orders` (
   PRIMARY KEY (`id`),
   INDEX `idx_orders_user` (`user_id`),
   INDEX `idx_orders_status` (`status`),
-  INDEX `idx_orders_stripe_session` (`stripe_session_id`)
+  INDEX `idx_orders_stripe_session` (`stripe_session_id`),
+  UNIQUE KEY `uq_orders_stripe_session` (`stripe_session_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------
@@ -126,8 +127,11 @@ CREATE TABLE IF NOT EXISTS `order_items` (
   `image_url`       VARCHAR(500)    NULL,
   PRIMARY KEY (`id`),
   INDEX `idx_orders_items_order` (`order_id`),
+  INDEX `idx_orders_items_product` (`product_id`),
   CONSTRAINT `fk_order_items_order` FOREIGN KEY (`order_id`)
-    REFERENCES `orders`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+    REFERENCES `orders`(`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_order_items_product` FOREIGN KEY (`product_id`)
+    REFERENCES `products`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------
@@ -143,9 +147,12 @@ CREATE TABLE IF NOT EXISTS `product_reviews` (
   `created_at`      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   INDEX `idx_reviews_product` (`product_id`),
+  INDEX `idx_reviews_user` (`user_id`),
   INDEX `idx_reviews_approved` (`is_approved`),
   CONSTRAINT `fk_reviews_product` FOREIGN KEY (`product_id`)
-    REFERENCES `products`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+    REFERENCES `products`(`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_reviews_user` FOREIGN KEY (`user_id`)
+    REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------

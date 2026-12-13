@@ -9,7 +9,7 @@ import { ToastService } from '../../../core/services/toast.service';
       @for (toast of toastService.toasts(); track toast.id) {
         <div class="toast" [class]="'toast--' + toast.type" (click)="toastService.dismiss(toast.id)">
           <span class="toast__message">{{ toast.message }}</span>
-          <button class="toast__close" (click)="toastService.dismiss(toast.id); $event.stopPropagation()">&times;</button>
+          <button type="button" class="toast__close" (click)="toastService.dismiss(toast.id); $event.stopPropagation()" [attr.aria-label]="'Cerrar aviso: ' + toast.message">&times;</button>
         </div>
       }
     </div>

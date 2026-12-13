@@ -22,7 +22,7 @@
       </div>
 
       <div class="match-center">
-        @if (match().status === 'finished' && match().scoreHome != null) {
+        @if (match().status === 'finished' && match().scoreHome != null && match().scoreAway != null) {
           <div class="match-result" [class.result-win]="isHomeWin()" [class.result-loss]="!isHomeWin()">
             <span class="result-score">{{ match().scoreHome }}</span>
             <span class="result-separator">-</span>
@@ -47,8 +47,8 @@
     </div>
 
     <div class="match-info">
-      <span class="match-date">{{ match().matchDate | date:'dd/MM/yyyy' }}</span>
-      <span class="match-time">{{ match().matchTime }}</span>
+      <span class="match-date">{{ toLocalDate(match().matchDate) | date:'dd/MM/yyyy' }}</span>
+      <span class="match-time">{{ shortTime(match().matchTime) }}</span>
       <span class="match-competition">{{ match().competition }}</span>
     </div>
   </div>

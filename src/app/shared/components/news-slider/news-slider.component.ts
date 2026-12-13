@@ -32,7 +32,8 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
 
   readonly activeSlide = computed<HeroSlide | null>(() => {
     const s = this.slides();
-    return s.length > 0 ? s[this.activeIndex()] : null;
+    if (s.length === 0) return null;
+    return s[Math.min(this.activeIndex(), s.length - 1)];
   });
 
   readonly totalSlides = computed(() => this.slides().length);
@@ -43,9 +44,9 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
   private platformId = inject(PLATFORM_ID);
   private isBrowser = isPlatformBrowser(this.platformId);
 
-  private autoplayTimer: ReturnType<typeof setInterval> | null = null;
   private rafId: number | null = null;
   private progressStart = 0;
+  private pausedAt: number | null = null;
   private touchStartX = 0;
   private touchEndX = 0;
 
@@ -54,7 +55,8 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
       this.isLoaded.set(true);
     });
     effect(() => {
-      this.slides();
+      const count = this.slides().length;
+      if (this.activeIndex() >= count) this.activeIndex.set(0);
       if (this.isBrowser) this.startAutoplay();
     });
     this.destroyRef.onDestroy(() => this.stopAutoplay());
@@ -64,9 +66,10 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void { this.stopAutoplay(); }
 
   goTo(index: number): void {
-    if (this.isTransitioning() || index === this.activeIndex()) return;
+    const total = this.totalSlides();
+    if (total === 0 || this.isTransitioning() || index === this.activeIndex()) return;
     this.isTransitioning.set(true);
-    this.activeIndex.set((index + this.totalSlides()) % this.totalSlides());
+    this.activeIndex.set(((index % total) + total) % total);
     this.progressPercent.set(0);
     this.progressStart = Date.now();
     const slide = this.activeSlide();
@@ -87,29 +90,55 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
   startAutoplay(): void {
     if (!this.isBrowser || !this.canNavigate()) return;
     this.stopAutoplay();
+    this.isPaused.set(false);
+    this.pausedAt = null;
     this.progressPercent.set(0);
     this.progressStart = Date.now();
     const interval = this.interval();
     const tick = () => {
-      const elapsed = Date.now() - this.progressStart;
-      this.progressPercent.set(Math.min(elapsed / interval * 100, 100));
+      // Single clock: both the progress bar and the slide advancement
+      // derive from the same elapsed time, so they can never diverge.
+      if (!this.isPaused()) {
+        const elapsed = Date.now() - this.progressStart;
+        if (elapsed >= interval) {
+          if (elapsed > interval * 2) {
+            // Hidden-tab guard: rAF doesn't run in background, so don't
+            // jump slides on return — restart the cycle instead.
+            this.progressStart = Date.now();
+            this.progressPercent.set(0);
+          } else {
+            this.goTo(this.activeIndex() + 1);
+          }
+        } else {
+          this.progressPercent.set((elapsed / interval) * 100);
+        }
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
-    this.autoplayTimer = setInterval(() => {
-      this.goTo(this.activeIndex() + 1);
-    }, interval);
   }
 
   stopAutoplay(): void {
-    if (this.autoplayTimer !== null) {
-      clearInterval(this.autoplayTimer);
-      this.autoplayTimer = null;
-    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.pausedAt = null;
+  }
+
+  private pause(): void {
+    if (this.isPaused() || this.pausedAt !== null) return;
+    this.isPaused.set(true);
+    this.pausedAt = Date.now();
+  }
+
+  private resume(): void {
+    if (!this.isPaused() || this.pausedAt === null) return;
+    // Shift the origin forward by the paused duration: visuals and
+    // advancement resume exactly where they froze.
+    this.progressStart += Date.now() - this.pausedAt;
+    this.pausedAt = null;
+    this.isPaused.set(false);
   }
 
   restartAutoplay(): void {
@@ -118,23 +147,26 @@ export class NewsSliderComponent implements OnInit, OnDestroy {
   }
 
   onMouseEnter(): void {
-    if (this.pauseOnHover()) this.isPaused.set(true);
+    if (this.pauseOnHover()) this.pause();
   }
 
   onMouseLeave(): void {
-    if (this.pauseOnHover()) this.isPaused.set(false);
+    if (this.pauseOnHover()) this.resume();
   }
 
-  onTouchStart(event: TouchEvent): void {
-    this.touchStartX = event.changedTouches[0].clientX;
+  onTouchStart(event: Event): void {
+    const e = event as TouchEvent;
+    this.touchStartX = e.changedTouches[0].clientX;
+    this.pause();
   }
 
-  onTouchEnd(event: TouchEvent): void {
-    this.touchEndX = event.changedTouches[0].clientX;
+  onTouchEnd(event: Event): void {
+    this.touchEndX = (event as TouchEvent).changedTouches[0].clientX;
     const diff = this.touchStartX - this.touchEndX;
     if (Math.abs(diff) > 50) {
       diff > 0 ? this.next() : this.prev();
     }
+    this.resume();
   }
 
   onKeydown(event: KeyboardEvent): void {

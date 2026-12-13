@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
+import { AuthService } from '../../../core/services/auth.service';
 
 interface GalleryItem {
   id: number;
@@ -49,7 +50,9 @@ interface GalleryItem {
                 <td>{{ item.isPublished ? 'Sí' : 'No' }}</td>
                 <td class="actions">
                   <a [routerLink]="['/admin/galeria', item.id]" class="btn btn--sm" title="Editar">✏️</a>
-                  <button class="btn btn--sm btn--danger" (click)="deleteItem(item.id)" title="Eliminar">🗑️</button>
+                  @if (isAdmin()) {
+                    <button class="btn btn--sm btn--danger" type="button" (click)="deleteItem(item.id)" title="Eliminar">🗑️</button>
+                  }
                 </td>
               </tr>
             } @empty {
@@ -81,6 +84,8 @@ interface GalleryItem {
 })
 export class AdminGalleryComponent {
   private api = inject(ApiService);
+  private authService = inject(AuthService);
+  readonly isAdmin = this.authService.isAdmin;
   private destroyRef = inject(DestroyRef);
 
   readonly items = signal<GalleryItem[]>([]);
@@ -99,6 +104,7 @@ export class AdminGalleryComponent {
   deleteItem(id: number): void {
     if (!confirm('¿Eliminar este elemento?')) return;
     this.api.delete<void>(`gallery/${id}`).pipe(
+      catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({ next: () => this.items.set(this.items().filter(i => i.id !== id)) });
   }
