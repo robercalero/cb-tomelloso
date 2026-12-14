@@ -424,3 +424,55 @@ Backend build: exit 0
 Frontend unit: Test Files: 16 passed | Tests: 75 passed | exit 0
 Frontend build: exit 0
 ```
+
+---
+
+## 13. Restablecimiento de la contraseña de un admin (2026-12-14)
+
+Herramienta: `database/tools/reset-admin-password.js`. No guarda, imprime ni registra la contraseña ni el hash; solo muestra id, email, rol, fechas y si el refresh token es `NULL`.
+
+### 13.1 Requisitos
+
+- `backend/.env.aiven` con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` y `DB_NAME` (ignorado por git).
+- `backend/certs/aiven-ca.pem` (ignorado por git). La conexión usa SSL con `rejectUnauthorized: true`.
+- El script reutiliza el `bcrypt` de `backend/node_modules` y el mismo coste **12** que `UsersService`.
+
+### 13.2 Uso contra Aiven
+
+Desde `backend/`:
+
+```powershell
+node ..\database\tools\reset-admin-password.js
+```
+
+1. Lista los usuarios con rol `admin` (id, email, rol, fechas y refresh token `NULL`/presente). No muestra hashes.
+2. Si hay más de un admin, pide el id.
+3. Pide la contraseña nueva dos veces con entrada oculta. Mínimo 12 caracteres y máximo 72 bytes (límite de bcrypt).
+4. Pide escribir `SI` antes de escribir.
+5. Ejecuta un único `UPDATE` parametrizado en transacción: contraseña, `refresh_token = NULL` y `updated_at`. Si no afecta exactamente a 1 fila, hace rollback.
+
+### 13.3 Verificación de solo lectura
+
+```powershell
+node ..\database\tools\reset-admin-password.js --verify
+```
+
+Muestra los admins y el estado del refresh token sin escribir nada. Sirve para confirmar que `refresh_token` quedó en `NULL` y que `updated_at` cambió.
+
+### 13.4 Prueba local
+
+```powershell
+node database/tools/reset-admin-password.js --env backend/.env --no-ssl
+node --test database/tools/reset-admin-password.test.js
+```
+
+- 7 pruebas unitarias en verde: coste 12, prefijo del hash, verificación correcta/incorrecta, sal, compatibilidad con el `bcrypt` del backend y límite de 72 bytes.
+- Prueba interactiva local con un admin de prueba: `updated_at` cambió y `refresh_token` quedó en `NULL`; el admin real de desarrollo no se modificó.
+- El 2026-12-14 se restableció la contraseña de la cuenta admin indicada por el usuario en producción: `refresh_token` en `NULL` y `updated_at` actualizado. La otra cuenta admin no se tocó.
+
+### 13.5 Notas de seguridad
+
+- El script no contiene secretos, así que no necesita una entrada nueva en `.gitignore`; `.env.aiven` y `certs/` ya están ignorados.
+- `--no-ssl` es solo para la MariaDB local. Contra Aiven se usa siempre la CA con verificación.
+- No se ejecutó ningún DDL ni se modificó otra tabla.
+
