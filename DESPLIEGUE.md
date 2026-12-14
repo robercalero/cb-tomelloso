@@ -236,12 +236,12 @@ Conclusión: ambos servicios responden, pero el plan Free se duerme. Sin ping ex
 
 No se modificaron `STRIPE_*`, `JWT_*`, `DB_*`, `TZ` ni `DB_TIMEZONE`. Las variables guardadas con `Save only` no entran en vigor hasta el próximo despliegue. `MAIL_USER` y `MAIL_PASS` quedaron sin crear: las introduce el usuario.
 
-### 7.5 Commits desplegados antes del despliegue del 2026-12-13
+### 7.5 Commits desplegados (2026-12-13)
 
-| Servicio | Commit en Render | Rama | Estado |
+| Servicio | Commit desplegado | Rama | Estado |
 | --- | --- | --- | --- |
-| `cb-tomelloso-api` | `5e6c0be` | `master` | Live |
-| `cb-tomelloso-web` | `592fb32` | `master` | Live |
+| `cb-tomelloso-api` | `5e6c0be` (antes) → **`998fea1`** | `master` | Live |
+| `cb-tomelloso-web` | `592fb32` (antes) → **`998fea1`** | `master` | Live |
 
 La etiqueta `pre-audit-2026-12` apunta a `592fb32`, el `master` inmediatamente anterior a la fusión de `chore/audit-hardening`.
 
@@ -275,8 +275,8 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 | Cabeceras CSP/HSTS servidas por Render tras el próximo deploy | **PENDIENTE EN PRODUCCIÓN** |
 | Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **PENDIENTE DE ACCIÓN DEL USUARIO** |
 | `render.yaml` frente al panel | **DECIDIDO**: el panel es la fuente de verdad; `render.yaml` queda como documentación |
-| Despliegue del código de `chore/audit-hardening` (Bloque H) | **PENDIENTE DE CONFIRMACIÓN** |
-| Reactivar Auto-Deploy en ambos servicios tras verificar el despliegue | **PENDIENTE** |
+| Despliegue del código de `chore/audit-hardening` (Bloque H) | **HECHO** el 2026-12-13: backend y frontend en `998fea1` |
+| Reactivar Auto-Deploy en ambos servicios tras verificar el despliegue | **PENDIENTE DE CONFIRMACIÓN DEL USUARIO** (sigue en `Off`) |
 | 40 vulnerabilidades moderadas de producción en el backend (cadena `@nestjs-modules/mailer` → `mjml`/`juice` → `css-what`) | **DOCUMENTADO**: solo hay fix con `--force` (cambio breaking) |
 
 ---
@@ -346,4 +346,81 @@ Backend e2e:   Test Suites: 7 passed, 7 total | Tests: 49 passed, 49 total | exi
 Frontend unit: Test Files: 16 passed | Tests: 75 passed | exit 0
 Backend build: exit 0
 Frontend build: exit 0 — WARNING main 537.22 kB > 500 kB (pre-existente, sin subir el presupuesto)
+```
+
+---
+
+## 12. Despliegue del 2026-12-13 (resultados)
+
+Todas las horas en Europe/Madrid.
+
+### 12.1 Fusión
+
+| Paso | Resultado |
+| --- | --- |
+| Push de `chore/audit-hardening` y etiqueta `pre-audit-2026-12` | Correcto |
+| PR #1 → `master` | Fusionado con merge commit `d58811f` |
+| Auto-Deploy backend/frontend | `Off` confirmado antes y después de la fusión |
+| Despliegue automático por la fusión | **Ninguno** |
+
+### 12.2 Backend
+
+El primer `Manual Deploy` de `d58811f` (13:35) **falló al arrancar**:
+
+```text
+ERROR [TypeOrmModule] Unable to connect to the database. Retrying (1)...
+Error: self-signed certificate in certificate chain
+```
+
+Causa: el hardening cambió el SSL de `{ rejectUnauthorized: false }` a `{}` para `DB_SSL=REQUIRED`; Aiven usa una cadena con certificado autofirmado. El servicio anterior siguió vivo en `5e6c0be` y `/api/v1/health` respondió 200 durante el incidente.
+
+Corrección en PR #2 (`ad72943`, fusionado como `998fea1`):
+
+- `database.module.ts` vuelve a `{ rejectUnauthorized: false }` para cualquier valor distinto de `DISABLED`.
+- Dos pruebas nuevas en `database.module.spec.ts` (SSL desactivado y SSL sin verificar cadena).
+
+Segundo `Manual Deploy` (13:39): build y arranque correctos, **Live en 1m 21s**.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `GET /api/v1/health` | `200`, `database: ok`, 487 ms |
+| `GET /api/v1/teams` | `200` (10.665 bytes) |
+| Smoke test (9 endpoints) | 9/9 OK, sin reintento |
+
+### 12.3 Frontend
+
+`Manual Deploy` de `998fea1` (13:41): **Live en 1m 05s**.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `GET /api/health` | `200` |
+| CSP | `default-src 'self'`, `connect-src` con la API, `frame-ancestors 'self'` |
+| HSTS / `X-Frame-Options` / `X-Content-Type-Options` / `Referrer-Policy` | Presentes |
+| CORS API (`Origin` del frontend) | `204` preflight y `200` GET con `access-control-allow-origin` correcto |
+
+### 12.4 Navegador (sin login ni cambios de datos)
+
+Rutas abiertas: `/`, `/tienda`, `/equipos`, `/agenda`, `/galeria`, `/patrocinadores`, `/contacto`, `/legal`, `/admin/login`.
+
+- Títulos y `h1` correctos en las nueve rutas.
+- **Sin errores de consola ni de CSP** en la aplicación.
+- `/tienda`: 12 productos visibles y 0 esqueletos.
+- Los únicos `504` de consola son de `placehold.co` (imágenes de muestra externas de colores), no de la API.
+- `/patrocinadores`: las dos imágenes de patrocinador devuelven el `index.html` (200 `text/html`) porque la base apunta a `/assets/sponsors/valbrokers.png` y `ayuntamiento.png`, archivos que no existen en el repositorio. **Dato previo, no del despliegue.**
+- `/` y `/agenda`: la sección de productos destacados y la de próximos partidos se quedan con esqueletos tras la hidratación. El HTML SSR sí trae las tarjetas; el cliente reutiliza la respuesta del `TransferState` y el `effect` que apaga `loadingProducts` no vuelve a ejecutarse. **Fallo previo** (código de `8a73901`), no introducido por este despliegue; pendiente de decisión.
+
+### 12.5 Logs
+
+- Backend: peticiones `200` en 9–82 ms (`/shop/products/featured`, `/matches/*`, `/news/hero`, `/health`); sin `ERROR`, SQL ni SSL.
+- Frontend: aviso informativo de `trustProxyHeaders` y `[SSR Timeout]` en las primeras peticiones tras el arranque en frío; después sirve SSR completo (por ejemplo `/` 126 kB y `/tienda` 78 kB con 12 productos).
+- Los logs históricos de los 10 minutos posteriores al despliegue no están disponibles en el plan Free tras el reinicio del 2026-12-14 12:57; se revisaron los del despliegue y los de la hora en curso.
+
+### 12.6 Pruebas tras la corrección SSL
+
+```text
+Backend unit:  Test Suites: 8 passed, 8 total | Tests: 33 passed, 33 total | exit 0
+Backend e2e:   Test Suites: 7 passed, 7 total | Tests: 49 passed, 49 total | exit 0
+Backend build: exit 0
+Frontend unit: Test Files: 16 passed | Tests: 75 passed | exit 0
+Frontend build: exit 0
 ```
