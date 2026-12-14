@@ -1,11 +1,11 @@
-import { IsString, IsNumber, IsOptional, IsArray, IsEmail, Min, Max, Length, ArrayMinSize, ArrayMaxSize, ValidateNested } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsArray, IsEmail, MaxLength, Min, Max, Length, ArrayMinSize, ArrayMaxSize, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class OrderItemDto {
   @IsNumber() @Type(() => Number) productId: number;
   @IsNumber() @Min(1) @Max(99) @Type(() => Number) quantity: number;
-  @IsOptional() @IsString() size?: string;
-  @IsOptional() @IsString() color?: string;
+  @IsOptional() @IsString() @MaxLength(50) size?: string;
+  @IsOptional() @IsString() @MaxLength(50) color?: string;
 }
 
 export class CreateOrderDto {

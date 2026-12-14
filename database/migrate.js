@@ -311,6 +311,25 @@ async function preflight(conn, migration) {
     };
   }
 
+  if (version === '006') {
+    for (const table of ['cart_items', 'order_items']) {
+      if (!(await tableExists(conn, table))) {
+        return { ok: false, message: `No existe la tabla ${table}.`, query: null };
+      }
+      const col = await columnInfo(conn, table, 'size');
+      if (!col) return { ok: false, message: `No existe ${table}.size.`, query: null };
+    }
+    const details = [];
+    for (const table of ['cart_items', 'order_items']) {
+      const col = await columnInfo(conn, table, 'size');
+      const length = Number(col.CHARACTER_MAXIMUM_LENGTH);
+      details.push(
+        `${table}.size: ${col.COLUMN_TYPE} (${length >= 50 ? 'ya admite 50' : 'se ampliara a 50'})`,
+      );
+    }
+    return { ok: true, details };
+  }
+
   return { ok: true, details: [] };
 }
 
@@ -360,6 +379,17 @@ async function postCheck(conn, migration) {
     return collation === 'utf8mb4_unicode_ci'
       ? { ok: true, message: 'media usa utf8mb4_unicode_ci.' }
       : { ok: false, message: `media sigue en ${collation || '(sin tabla)'}.` };
+  }
+
+  if (version === '006') {
+    const short = [];
+    for (const table of ['cart_items', 'order_items']) {
+      const col = await columnInfo(conn, table, 'size');
+      if (!col || Number(col.CHARACTER_MAXIMUM_LENGTH) < 50) short.push(`${table}.size`);
+    }
+    return short.length
+      ? { ok: false, message: `Siguen sin admitir 50 caracteres: ${short.join(', ')}` }
+      : { ok: true, message: 'cart_items.size y order_items.size admiten 50 caracteres.' };
   }
 
   return { ok: true, message: 'Sin comprobacion definida.' };

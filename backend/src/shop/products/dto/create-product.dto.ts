@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsBoolean, IsArray, Min, Length, ValidateNested } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsBoolean, IsArray, MaxLength, Min, Length, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class ProductColorDto {
@@ -22,7 +22,7 @@ export class CreateProductDto {
 
   @IsOptional() @IsArray() images?: string[];
 
-  @IsOptional() @IsArray() sizes?: string[];
+  @IsOptional() @IsArray() @IsString({ each: true }) @MaxLength(50, { each: true }) sizes?: string[];
 
   @IsOptional() @IsArray() @ValidateNested({ each: true })
   @Type(() => ProductColorDto)

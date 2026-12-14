@@ -109,6 +109,40 @@ describe('Tienda: carrito, pedidos, stock y Stripe (e2e)', () => {
     expect(empty.body).toEqual([]);
   });
 
+  it('acepta tallas largas ("Talla única") en carrito y order_items', async () => {
+    const product = await fixtureProduct({ stock: 5, sizes: ['Talla única'] });
+
+    const added = await request(ctx.http)
+      .post(`/api/v1/shop/cart/${sessionId}`)
+      .send({ productId: product.id, quantity: 1, size: 'Talla única', color: 'Azul' })
+      .expect(201);
+    expect(added.body.size).toBe('Talla única');
+
+    // El DTO corta en 50: 51 devuelve 400, no un 500 de MySQL.
+    await request(ctx.http)
+      .post(`/api/v1/shop/cart/${sessionId}`)
+      .send({ productId: product.id, quantity: 1, size: 'x'.repeat(51) })
+      .expect(400);
+
+    const checkout = await request(ctx.http)
+      .post('/api/v1/shop/payments/checkout')
+      .send({
+        shippingName: 'Cliente Test',
+        shippingEmail: 'cliente@test.local',
+        shippingAddress: 'Calle Mayor 1',
+        shippingCity: 'Tomelloso',
+        shippingPostalCode: '13700',
+        sessionId,
+      })
+      .expect(201);
+
+    const order = await ds.getRepository(Order).findOne({
+      where: { id: checkout.body.orderId },
+      relations: { items: true },
+    });
+    expect(order?.items?.[0]?.size).toBe('Talla única');
+  });
+
   it('rechaza carritos con identificadores triviales', async () => {
     await request(ctx.http).get('/api/v1/shop/cart/abc').expect(400);
   });
