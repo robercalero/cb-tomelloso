@@ -22,7 +22,7 @@ export class CartItem {
   @Column({ type: 'smallint', default: 1 })
   quantity: number;
 
-  @Column({ type: 'varchar', length: 10, nullable: true })
+  @Column({ type: 'varchar', length: 50, nullable: true })
   size: string | null;
 
   @Column({ type: 'varchar', length: 50, nullable: true })

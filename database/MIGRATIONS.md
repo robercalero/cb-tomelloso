@@ -128,6 +128,7 @@ El flujo local sigue leyendo `backend/.env`. Las credenciales de producción **n
 | `003_add_soft_delete_and_media.sql` | Añade `is_active` en `matches` y `contact_messages`, `tracking_number` si falta, `uq_orders_stripe_session` si no hay duplicados y tabla `media`. Idempotente y compatible con MySQL 8.4. | **Aplicada por el runner** el 2026-12-11 |
 | `004_add_member_types.sql` | Añade `infantil` y `protector` al ENUM `members.member_type` conservando el resto. Idempotente. | **Aplicada** el 2026-12-11 |
 | `005_convert_media_collation.sql` | **Opcional.** Convierte `media` a `utf8mb4_unicode_ci` solo si procede. Down en `005_convert_media_collation.down.sql`. | **Propuesta, no aplicar sin revisar** |
+| `006_widen_cart_size.sql` | Amplía `cart_items.size` y `order_items.size` de `VARCHAR(10)` a `VARCHAR(50)`. Idempotente. | **Pendiente de aplicar (2026-12-14)** |
 
 ### 002 — Junior U19
 
@@ -183,6 +184,25 @@ node database/migrate.js --apply --allow-remote --include-optional
 ```
 
 El `down` revierte a `utf8mb4_0900_ai_ci` (default de MySQL 8.4). Si la collation original era otra, ajústalo antes de ejecutarlo. El `down` no es válido en MariaDB.
+
+### 006 — Tallas largas en carrito y pedidos
+
+Las etiquetas del catálogo pueden superar 10 caracteres: `Talla única` (11) y `T7 (Oficial)` (12). `cart_items.size` y `order_items.size` eran `VARCHAR(10)`, así que añadir la pulsera o el balón al carrito devolvía:
+
+```text
+Data too long for column 'size' at row 1
+ER_DATA_TOO_LONG (1406)
+```
+
+La migración comprueba `CHARACTER_MAXIMUM_LENGTH` y ejecuta `ALTER TABLE ... MODIFY COLUMN ... VARCHAR(50)` solo si la columna es más corta. Es idempotente y no trunca datos. Los DTO `AddToCartDto` y `CreateOrderDto` limitan `size`/`color` a 50 para devolver **400** en vez de **500**.
+
+Verificación:
+
+```bash
+node database/check-schema.js --allow-remote
+```
+
+Y en la aplicación: añadir al carrito un producto con talla `Talla única`, completar el checkout y comprobar que `order_items.size` conserva el valor.
 
 ## Reversión manual (documentada, NO ejecutada)
 

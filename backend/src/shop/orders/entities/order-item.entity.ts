@@ -22,7 +22,7 @@ export class OrderItem {
   @Column({ name: 'product_sku', type: 'varchar', length: 100, nullable: true })
   productSku: string | null;
 
-  @Column({ type: 'varchar', length: 10, nullable: true })
+  @Column({ type: 'varchar', length: 50, nullable: true })
   size: string | null;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
