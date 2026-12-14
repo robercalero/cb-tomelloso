@@ -1273,3 +1273,64 @@ RENDER_JWT=128/128, distintos; STRIPE=sk_test_; WEBHOOK=whsec_
 | Stripe/SMTP/Instagram reales | **PENDIENTE EN PRODUCCIÓN** | Stripe está en `sk_test_` y faltan `MAIL_*` |
 
 Sin push y sin deploy. Los bloques F–I quedan a la espera de las frases expresas acordadas.
+
+## 16. Despliegue de `chore/audit-hardening` (2026-12-13)
+
+Despliegue autorizado con la frase expresa `adelante, despliega`. La etiqueta `pre-audit-2026-12` apunta a `592fb32`, el `master` anterior a la fusión. Commits desplegados hasta ese momento: backend `5e6c0be`, frontend `592fb32`.
+
+### 16.1 Comprobaciones previas
+
+**Correo sin credenciales.** Backend en `NODE_ENV=production` contra la base local, con `MAIL_USER` y `MAIL_PASS` vacíos:
+
+| Prueba | Resultado |
+| --- | --- |
+| `GET /api/v1/health` | `200`, `database: ok`, `environment: production` |
+| `POST /api/v1/contact` | `201` en 76 ms; fila guardada y verificada en `contact_messages` |
+| `OrdersService.confirmPayment` (camino del webhook) | 39 ms; pedido en `paid` y stock descontado |
+| Envíos de correo | `WARN Missing credentials for "PLAIN"` tras 3 intentos, en segundo plano; la respuesta no cambia |
+
+No hizo falta tocar código: `ContactService` y `OrdersService` no esperan al correo y `MailService` captura el fallo. Los pedidos y mensajes de prueba se borraron y el stock se restauró.
+
+**Seeds con `NODE_ENV=production`.** Base vacía `cbtomelloso_seedtest` con el esquema real (17 tablas). El backend arrancó y las 11 tablas comprobadas quedaron a 0; no hubo inserts. `POST /api/v1/admin/seed` exige JWT de admin y responde `403` en producción. Base temporal eliminada.
+
+**Compatibilidad del código desplegado.** `5e6c0be` compilado en un worktree y ejecutado contra el esquema actual: `GET /api/v1/health` 200, `/teams` 200 (12.163 bytes), `/matches` 200 (6.248 bytes), `/shop/products` 200 (10.009 bytes), `GET /contact` 401 (protegido) y `POST /contact` 201. Sin errores SQL, así que el rollback es seguro.
+
+**`css-what`.** La versión publicada que corrige los tres avisos es `8.1.0`, pero `css-select`, `cheerio-select` y `svgo` piden `^6.1.0`. Forzarla con `overrides` rompería la cadena de plantillas MJML. Riesgo aceptado y documentado en `DESPLIEGUE.md` 11.4: la cadena solo procesa plantillas propias.
+
+**Pruebas y builds.** Backend 8 suites / 31 tests, e2e 7 suites / 49 tests, frontend 16 archivos / 75 tests y ambos builds, todos con salida 0. El aviso de presupuesto de `main` (537,22 kB > 500 kB) es previo y no se ocultó.
+
+### 16.2 Fusión y primer intento de backend
+
+- PR #1 (`chore/audit-hardening` → `master`) fusionado con merge commit `d58811f`; Auto-Deploy seguía en `Off` y la fusión no lanzó ningún despliegue.
+- El primer `Manual Deploy` del backend (13:35) falló al arrancar: `self-signed certificate in certificate chain`. El hardening había cambiado el SSL de `{ rejectUnauthorized: false }` a `{}` para `DB_SSL=REQUIRED`, y Aiven usa una cadena con certificado autofirmado.
+- El servicio anterior siguió vivo en `5e6c0be` y respondió `/api/v1/health` 200 con `database: ok` durante el incidente.
+- PR #2 (`fix/db-ssl-cert` → `master`, merge `998fea1`) restaura `{ rejectUnauthorized: false }` y añade dos pruebas. Backend 8 suites / **33 tests** y build en verde.
+
+### 16.3 Despliegue final y verificaciones
+
+| Paso | Resultado |
+| --- | --- |
+| Backend `Manual Deploy` de `998fea1` | Live en 1m 21s; `/api/v1/health` 200 en 487 ms; `/teams` 200 |
+| Frontend `Manual Deploy` de `998fea1` | Live en 1m 05s; `/api/health` 200 |
+| `scripts/smoke-test.js` | 9/9 endpoints OK, sin reintento |
+| CORS | Preflight 204 y GET 200 con el origen del frontend |
+| Cabeceras | CSP, HSTS, `X-Frame-Options`, `nosniff` y `Referrer-Policy` presentes |
+| Navegador, 9 rutas | Títulos y `h1` correctos; sin errores de consola ni CSP; `/tienda` con 12 productos |
+| Logs backend | Peticiones 200 en 9–82 ms; sin ERROR, SQL ni SSL |
+| Auto-Deploy | `Off` en ambos servicios antes y después |
+
+Commits desplegados: `998fea1` en backend y frontend. Etiqueta `pre-audit-2026-12` en `592fb32`.
+
+### 16.4 Hallazgos previos detectados en la revisión
+
+| Hallazgo | Causa | Decisión |
+| --- | --- | --- |
+| `/patrocinadores`: dos logos rotos | La base apunta a `/assets/sponsors/*.png`, que no existen en el repositorio; Render devuelve el `index.html` | Dato previo; requiere subir los archivos o corregir las URL |
+| `/` y `/agenda`: esqueletos persistentes tras hidratar | El `effect` que apaga `loadingProducts`/`loadingUpcoming` solo actúa en una segunda ejecución; con la respuesta del `TransferState` ya disponible, no se repite | Fallo previo (código de `8a73901`); no se cambia sin confirmación |
+| `504` en consola | Imágenes de muestra de `placehold.co` | Externo y previo; no afecta a la API |
+
+Estos puntos no justifican rollback: el código desplegado es estable, la API responde y las páginas cargan. Quedan propuestos para una corrección posterior.
+
+### 16.5 Cierre
+
+`DESPLIEGUE.md` recoge el procedimiento, el incidente SSL y los resultados. Auto-Deploy permanece en `Off` hasta que el usuario lo indique. No se iniciaron los bloques G ni I.
