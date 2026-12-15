@@ -594,6 +594,6 @@ Verificaciones:
 - Pedido de prueba cancelado y stock restaurado.
 - J4 completado: PAT y token de `gh` revocados, credencial local eliminada y acceso restaurado por navegador.
 - Script de restablecimiento de contraseña y su documentación integrados en local (rama `chore/j-admin-reset`, merge `f9d653b`), **sin push**.
-- Los tres commits locales (`f9d653b`, `887f7a1` y el de esta actualización) siguen sin publicar.
+- Los commits locales de este bloque (script de reset, corrección de tallas y documentación del Bloque J) siguen sin publicar.
 - Auto-Deploy sigue en `Off`.
 
