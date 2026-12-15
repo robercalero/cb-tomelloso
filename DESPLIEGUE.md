@@ -568,12 +568,32 @@ WARN [MailService] Email notificación admin pedido falló tras reintentos: Conn
 
 ### 14.4 J4 — tokens de GitHub
 
-Pendiente de la confirmación del usuario. Se listarán los tokens y autorizaciones sin mostrar sus valores, se revocarán tras el OK, se restaurará la autenticación con el inicio de sesión del navegador y se comprobará que no queda ningún token en el repositorio, los remotos ni el historial.
+Inventario sin mostrar valores y revocación tras el OK del usuario:
+
+| Elemento | Estado inicial | Acción |
+| --- | --- | --- |
+| PAT clásico `WebaBaloncesto` | Caducado (8-jul-2026) | Eliminado |
+| Fine-grained `CbTomellosoWeb` | Caducado | Eliminado |
+| Fine-grained `WebBaloncesto` | Caducado | Eliminado |
+| Token OAuth de `gh` (`robercalero`) | Activo (`gist`, `read:org`, `repo`) | Revocado y sesión cerrada |
+| Credencial de Git Credential Manager | Guardada para `github.com` | Eliminada |
+| Helper `!gh auth git-credential` en git | Activo | Retirado; queda solo `manager` |
+
+Se mantuvieron las autorizaciones OAuth que no son tokens de repositorio (Cursor, Visual Studio Code, GitHub iOS, OpenCode Console, GitHub Desktop, GCM, GitHub CLI, Aiven, Netlify Auth, Warp) y la GitHub App de Render.
+
+Verificaciones:
+
+- Remoto limpio: `https://github.com/robercalero/cb-tomelloso.git`, sin usuario ni token.
+- Sin `.git-credentials`; `hosts.yml` sin token en texto plano.
+- Sin coincidencias de `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_` ni `AKIA[0-9A-Z]{16}` en archivos versionados ni en los 132 commits.
+- Autenticación restaurada con el flujo del navegador: `git credential-manager github list` → `robercalero`; `push --dry-run` correcto (`428baf7..887f7a1`, sin publicar).
 
 ### 14.5 Estado final del bloque
 
 - Backend en `428baf7`; frontend sin cambios.
 - Pedido de prueba cancelado y stock restaurado.
+- J4 completado: PAT y token de `gh` revocados, credencial local eliminada y acceso restaurado por navegador.
 - Script de restablecimiento de contraseña y su documentación integrados en local (rama `chore/j-admin-reset`, merge `f9d653b`), **sin push**.
+- Los tres commits locales (`f9d653b`, `887f7a1` y el de esta actualización) siguen sin publicar.
 - Auto-Deploy sigue en `Off`.
 

@@ -1396,7 +1396,18 @@ Búsqueda solo en disco. No hay logos válidos de `valbrokers` ni `ayuntamiento`
 
 ### 17.4 J4 — tokens de GitHub
 
-Pendiente de confirmación del usuario: listar tokens y autorizaciones sin valores, revocar tras el OK, restaurar el acceso con el navegador y comprobar que no queda ningún token en el repositorio, los remotos ni el historial.
+Inventario sin valores y revocación autorizada:
+
+| Elemento | Estado | Acción |
+| --- | --- | --- |
+| PAT clásico `WebaBaloncesto` | Caducado | Eliminado |
+| Fine-grained `CbTomellosoWeb` | Caducado | Eliminado |
+| Fine-grained `WebBaloncesto` | Caducado | Eliminado |
+| Token OAuth de `gh` | Activo | Revocado y sesión cerrada |
+| Credencial de Git Credential Manager | Guardada | Eliminada |
+| Helper de `gh` en git | Activo | Retirado; queda `manager` |
+
+Se conservaron las OAuth apps que no son tokens de repositorio y la GitHub App de Render. La autenticación se restauró con el flujo del navegador (`GCM: robercalero`) y un `push --dry-run` de comprobación. Sin `.git-credentials`, sin token en `hosts.yml`, remoto limpio y sin coincidencias de prefijos de token en archivos ni en los 132 commits.
 
 ### 17.5 Clasificación
 
@@ -1406,6 +1417,6 @@ Pendiente de confirmación del usuario: listar tokens y autorizaciones sin valor
 | J2 webhook y pedido de prueba | Completado |
 | Fallo de tallas | Corregido, migrado y desplegado |
 | J3 logos | Completado, sin candidatos válidos |
-| J4 tokens GitHub | Pendiente de OK |
+| J4 tokens GitHub | Completado: PAT y `gh` revocados, login por navegador |
 | Auto-Deploy | `Off` |
 | Script de reset de contraseña | Integrado en local, sin push |
