@@ -128,7 +128,7 @@ El flujo local sigue leyendo `backend/.env`. Las credenciales de producción **n
 | `003_add_soft_delete_and_media.sql` | Añade `is_active` en `matches` y `contact_messages`, `tracking_number` si falta, `uq_orders_stripe_session` si no hay duplicados y tabla `media`. Idempotente y compatible con MySQL 8.4. | **Aplicada por el runner** el 2026-12-11 |
 | `004_add_member_types.sql` | Añade `infantil` y `protector` al ENUM `members.member_type` conservando el resto. Idempotente. | **Aplicada** el 2026-12-11 |
 | `005_convert_media_collation.sql` | **Opcional.** Convierte `media` a `utf8mb4_unicode_ci` solo si procede. Down en `005_convert_media_collation.down.sql`. | **Propuesta, no aplicar sin revisar** |
-| `006_widen_cart_size.sql` | Amplía `cart_items.size` y `order_items.size` de `VARCHAR(10)` a `VARCHAR(50)`. Idempotente. | **Pendiente de aplicar (2026-12-14)** |
+| `006_widen_cart_size.sql` | Amplía `cart_items.size` y `order_items.size` de `VARCHAR(10)` a `VARCHAR(50)`. Idempotente. | **Columnas ya en `varchar(50)` en Aiven (2026-12-14); NO registrada en `schema_migrations`** |
 
 ### 002 — Junior U19
 
@@ -195,6 +195,20 @@ ER_DATA_TOO_LONG (1406)
 ```
 
 La migración comprueba `CHARACTER_MAXIMUM_LENGTH` y ejecuta `ALTER TABLE ... MODIFY COLUMN ... VARCHAR(50)` solo si la columna es más corta. Es idempotente y no trunca datos. Los DTO `AddToCartDto` y `CreateOrderDto` limitan `size`/`color` a 50 para devolver **400** en vez de **500**.
+
+Estado real en Aiven (comprobado en solo lectura el 2026-12-15):
+
+- `cart_items.size` y `order_items.size` ya son `varchar(50)`.
+- `schema_migrations` solo contiene 002, 003 y 004: la 006 **no está registrada**, porque el `ALTER` se ejecutó a mano el 2026-12-14.
+- Consecuencia: `node database/migrate.js --status --allow-remote` la muestra como `PENDIENTE` y `--dry-run` la lista, aunque al aplicarla sería un no-op que solo escribiría la fila de registro.
+
+Registro pendiente (requiere autorización; no ejecutado):
+
+```bash
+ALLOW_AIVEN=true node database/migrate.js --apply --allow-remote
+```
+
+Al ser idempotente, el `ALTER` no cambia nada y solo inserta la fila `006` en `schema_migrations`.
 
 Verificación:
 
