@@ -13,10 +13,18 @@
         [attr.aria-label]="sponsor.name"
       >
         <div class="sponsor-logo-placeholder">
-          @if (sponsor.logoUrl) {
-            <img [src]="sponsor.logoUrl" [alt]="sponsor.name" class="sponsor-logo-img" width="80" height="80" loading="lazy" appImgFallback />
+          @if (showLogo(sponsor)) {
+            <img
+              [src]="sponsor.logoUrl"
+              [alt]="sponsor.name"
+              class="sponsor-logo-img"
+              width="80"
+              height="80"
+              loading="lazy"
+              (error)="onLogoError(sponsor.id)"
+            />
           } @else {
-            <span class="sponsor-initial">{{ sponsor.name.charAt(0) }}</span>
+            <span class="sponsor-logo-fallback" aria-hidden="true">{{ sponsor.name }}</span>
           }
         </div>
         <span class="sponsor-name">{{ sponsor.name }}</span>
@@ -37,10 +45,19 @@
           aria-hidden="true"
         >
           <div class="sponsor-logo-placeholder">
-            @if (sponsor.logoUrl) {
-              <img [src]="sponsor.logoUrl" alt="" class="sponsor-logo-img" width="80" height="80" loading="lazy" aria-hidden="true" appImgFallback />
+            @if (showLogo(sponsor)) {
+              <img
+                [src]="sponsor.logoUrl"
+                alt=""
+                class="sponsor-logo-img"
+                width="80"
+                height="80"
+                loading="lazy"
+                aria-hidden="true"
+                (error)="onLogoError(sponsor.id)"
+              />
             } @else {
-              <span class="sponsor-initial">{{ sponsor.name.charAt(0) }}</span>
+              <span class="sponsor-logo-fallback">{{ sponsor.name }}</span>
             }
           </div>
           <span class="sponsor-name">{{ sponsor.name }}</span>

@@ -59,6 +59,11 @@
                 "output": "assets/icons"
               },
               {
+                "glob": "**/*",
+                "input": "src/assets/sponsors",
+                "output": "assets/sponsors"
+              },
+              {
                 "glob": "manifest.webmanifest",
                 "input": "src"
               }
