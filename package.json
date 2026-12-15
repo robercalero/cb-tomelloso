@@ -11,6 +11,7 @@
     "dev:ssr": "ng serve",
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false",
+    "test:tools": "node --test database/tools/reset-admin-password.test.js",
     "serve:ssr:cb-tomelloso-web": "node dist/cb-tomelloso-web/server/server.mjs"
   },
   "private": true,
