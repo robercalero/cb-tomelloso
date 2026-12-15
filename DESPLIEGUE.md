@@ -476,3 +476,104 @@ node --test database/tools/reset-admin-password.test.js
 - `--no-ssl` es solo para la MariaDB local. Contra Aiven se usa siempre la CA con verificación.
 - No se ejecutó ningún DDL ni se modificó otra tabla.
 
+---
+
+## 14. Bloque J — verificación de admin, Stripe, logos y GitHub (2026-12-14/15)
+
+Bloque de comprobaciones y una única corrección autorizada. Auto-Deploy permaneció en `Off` en ambos servicios durante todo el bloque.
+
+### 14.1 J1 — panel de administración (solo lectura)
+
+- Inicio de sesión con la cuenta **Admin 2** y recorrido de las ocho secciones: `dashboard`, `noticias`, `partidos`, `equipos`, `tienda`, `pedidos`, `mensajes` y `socios`.
+- Todas cargan con su título y encabezado correctos; sin respuestas 4xx/5xx de la API, sin errores de CORS ni de consola.
+- La sesión se mantiene al recargar `/admin/pedidos`.
+- Únicos `504`: imágenes externas de producto (`placehold.co`, `camisetafutboles.com`). No afectan a la API.
+
+### 14.2 J2 — Stripe en modo prueba
+
+Comprobaciones previas, sin cambios:
+
+| Elemento | Resultado |
+| --- | --- |
+| Endpoint del código | `POST /api/v1/shop/payments/webhook`, evento `checkout.session.completed` |
+| Render | `STRIPE_PUBLIC_KEY`, `STRIPE_SECRET_KEY` y `STRIPE_WEBHOOK_SECRET` existen (valores enmascarados) |
+| Stripe (prueba) | Destino **CB Tomelloso** activo, URL `https://cb-tomelloso-api.onrender.com/api/v1/shop/payments/webhook`, solo `checkout.session.completed` |
+| Modo | Confirmado con `cs_test_…` en la URL de checkout antes de introducir la tarjeta |
+| Auto-Deploy | `Off` antes y después |
+
+#### Fallo previo encontrado en el carrito
+
+Al añadir la **Pulsera CB Tomelloso — Silicona** (4,99 €, stock 200) el carrito devolvía **500**:
+
+```text
+ER_DATA_TOO_LONG (1406)
+Data too long for column 'size' at row 1
+parámetro: 'Talla única'
+```
+
+`cart_items.size` y `order_items.size` eran `VARCHAR(10)` desde el commit `728f494` (2026-06-14), pero `Talla única` mide 11 caracteres y `T7 (Oficial)` mide 12. No se creó ningún pedido ni se cobró nada.
+
+#### Corrección autorizada
+
+- PR #4 `fix/cart-size-50`, fusionada con merge commit `428baf7`.
+- `cart_items.size` y `order_items.size` pasan a `VARCHAR(50)` en entidades, `schema.sql` y `migrate_add_shop_tables.sql`.
+- Migración idempotente `database/migrations/006_widen_cart_size.sql`, con preflight y verificación en `migrate.js`.
+- `AddToCartDto`, `CreateOrderDto` y `CreateProductDto.sizes` limitan a 50 caracteres: una etiqueta demasiado larga devuelve **400**, no **500**.
+- Tests: 10 suites / 37 pruebas unitarias y 7 suites / 50 pruebas e2e en verde; build correcto.
+
+Aplicación en Aiven con SSL verificado (`backend/.env.aiven` + `backend/certs/aiven-ca.pem`), solo DDL aditivo:
+
+```text
+BEFORE cart_items.size=varchar(10) | order_items.size=varchar(10)
+AFTER  cart_items.size=varchar(50) | order_items.size=varchar(50)
+OK: ambas columnas admiten 50 caracteres
+```
+
+Despliegue **Manual Deploy** solo del backend sobre `428baf7`. `GET /api/v1/health` → `200 {"status":"ok","database":"ok"}`.
+
+#### Pedido de prueba (uno solo)
+
+| Dato | Valor |
+| --- | --- |
+| Pedido | `CBT-2026-0010` (id 10) |
+| Producto | Pulsera CB Tomelloso — Silicona, `Talla única`, `Azul`, cantidad 1 |
+| Total | 4,99 € |
+| Email | `test-j2@example.com` |
+| Tarjeta | `4242 4242 4242 4242` (prueba) |
+| Stock | 200 → **199** al pagar → **200** al cancelar |
+| Estado | `pending` → `paid` → `processing` → `cancelled` |
+
+Evidencias:
+
+- `POST /api/v1/shop/payments/webhook` en los logs del backend a las 12:58:37 UTC.
+- `LOG [OrdersService] Pedido #10 (CBT-2026-0010) confirmado — stock deducido, estado: paid`.
+- Stripe muestra **1 entrega** del evento con respuesta de 764 ms.
+- Fallo de correo esperado y contenido, sin romper el pedido:
+
+```text
+WARN [MailService] Intento 1/3 falló, reintentando en 1000ms: Connection timeout
+WARN [MailService] Intento 2/3 falló, reintentando en 2000ms: Connection timeout
+WARN [MailService] Email confirmación pedido falló tras reintentos: Connection timeout
+WARN [MailService] Email notificación admin pedido falló tras reintentos: Connection timeout
+```
+
+- Cancelación desde el panel: `Pagado → Procesando → Cancelado` (el estado `paid` no admite `cancelled` directo; `processing → cancelled` es la transición legal que repone stock).
+- Verificación final: `status: cancelled`, stock **200**.
+
+### 14.3 J3 — logos de patrocinadores (solo disco local)
+
+- Búsqueda local sin descargas. No se encontró ningún logo válido de `valbrokers` ni `ayuntamiento`.
+- Único candidato: `public/images/renovacion-patrocino.jpg` (367 KB), que no corresponde a esos patrocinadores.
+- No se copió ni se commiteó nada.
+
+### 14.4 J4 — tokens de GitHub
+
+Pendiente de la confirmación del usuario. Se listarán los tokens y autorizaciones sin mostrar sus valores, se revocarán tras el OK, se restaurará la autenticación con el inicio de sesión del navegador y se comprobará que no queda ningún token en el repositorio, los remotos ni el historial.
+
+### 14.5 Estado final del bloque
+
+- Backend en `428baf7`; frontend sin cambios.
+- Pedido de prueba cancelado y stock restaurado.
+- Script de restablecimiento de contraseña y su documentación integrados en local (rama `chore/j-admin-reset`, merge `f9d653b`), **sin push**.
+- Auto-Deploy sigue en `Off`.
+

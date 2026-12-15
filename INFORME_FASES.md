@@ -1334,3 +1334,78 @@ Estos puntos no justifican rollback: el código desplegado es estable, la API re
 ### 16.5 Cierre
 
 `DESPLIEGUE.md` recoge el procedimiento, el incidente SSL y los resultados. Auto-Deploy permanece en `Off` hasta que el usuario lo indique. No se iniciaron los bloques G ni I.
+
+---
+
+## 17. Bloque J — admin, Stripe de prueba, logos y GitHub (2026-12-14/15)
+
+### 17.1 J1 — panel de administración
+
+| Comprobación | Resultado |
+| --- | --- |
+| Inicio de sesión | Cuenta **Admin 2** |
+| Secciones | `dashboard`, `noticias`, `partidos`, `equipos`, `tienda`, `pedidos`, `mensajes`, `socios` |
+| Títulos y encabezados | Correctos en las ocho |
+| API / consola | Sin 4xx/5xx, CORS ni errores de consola |
+| Persistencia | La sesión se mantiene al recargar `/admin/pedidos` |
+| `504` | Solo imágenes externas (`placehold.co`, `camisetafutboles.com`) |
+
+Solo lectura: no se creó, editó ni borró ningún registro durante J1.
+
+### 17.2 J2 — Stripe en modo prueba
+
+Se verificó primero, sin cambios, que el webhook ya existía y cubría el único evento del código (`checkout.session.completed`), con las tres variables de Stripe presentes en Render. El modo prueba se confirmó con el prefijo `cs_test_` de la sesión de checkout **antes** de introducir la tarjeta.
+
+#### Fallo previo: tallas de más de 10 caracteres
+
+Añadir la pulsera al carrito devolvía 500 porque `cart_items.size` y `order_items.size` eran `VARCHAR(10)` y `Talla única` mide 11:
+
+```text
+ER_DATA_TOO_LONG (1406) — Data too long for column 'size' at row 1
+```
+
+No se creó pedido ni se cobró nada. El fallo venía de `728f494` (2026-06-14), no del despliegue de auditoría.
+
+Corrección autorizada (PR #4, merge `428baf7`):
+
+- Columnas `size` a `VARCHAR(50)` en entidades, esquema y migración idempotente `006_widen_cart_size.sql`.
+- Migración aplicada en Aiven con SSL verificado, solo DDL aditivo.
+- DTOs limitan `size`/`color` a 50: ahora un valor excesivo devuelve **400**, no **500**.
+- 37 pruebas unitarias, 50 e2e y build en verde.
+- Manual Deploy solo del backend; `/api/v1/health` 200 con `database: ok`.
+
+#### Pedido de prueba
+
+Un solo pedido, producto más barato, cantidad 1, email ficticio y tarjeta `4242 4242 4242 4242`:
+
+| Dato | Valor |
+| --- | --- |
+| Pedido | `CBT-2026-0010` |
+| Total | 4,99 € |
+| Talla / color | `Talla única` / `Azul` |
+| Stock | 200 → 199 (pago) → 200 (cancelación) |
+| Estado | `paid` → `cancelled` |
+| Webhook | `POST /api/v1/shop/payments/webhook`, 1 entrega, 764 ms |
+| Correo | `Connection timeout` registrado como WARN; el pedido no se rompió |
+
+La cancelación se hizo con la transición legal del panel `Pagado → Procesando → Cancelado`; `paid → cancelled` directo no está permitido por la máquina de estados. El stock volvió a 200.
+
+### 17.3 J3 — logos de patrocinadores
+
+Búsqueda solo en disco. No hay logos válidos de `valbrokers` ni `ayuntamiento`; el único candidato (`public/images/renovacion-patrocino.jpg`) no corresponde. No se copió ni se commiteó nada.
+
+### 17.4 J4 — tokens de GitHub
+
+Pendiente de confirmación del usuario: listar tokens y autorizaciones sin valores, revocar tras el OK, restaurar el acceso con el navegador y comprobar que no queda ningún token en el repositorio, los remotos ni el historial.
+
+### 17.5 Clasificación
+
+| Punto | Estado |
+| --- | --- |
+| J1 panel admin | Completado, solo lectura |
+| J2 webhook y pedido de prueba | Completado |
+| Fallo de tallas | Corregido, migrado y desplegado |
+| J3 logos | Completado, sin candidatos válidos |
+| J4 tokens GitHub | Pendiente de OK |
+| Auto-Deploy | `Off` |
+| Script de reset de contraseña | Integrado en local, sin push |
