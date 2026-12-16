@@ -1420,3 +1420,107 @@ Se conservaron las OAuth apps que no son tokens de repositorio y la GitHub App d
 | J4 tokens GitHub | Completado: PAT y `gh` revocados, login por navegador |
 | Auto-Deploy | `Off` |
 | Script de reset de contraseña | Integrado en local, sin push |
+
+---
+
+## 18. Bloque K - hidratación, logos, SSL de BD y plan gratuito (2026-12-16)
+
+### 18.1 Alcance
+
+Solo se hicieron las acciones autorizadas: ramas y PRs (nunca `master` directo, sin `force`), fusiones con *Create a merge commit* y dos despliegues manuales (frontend y backend). Sin escrituras en Aiven, sin cambios de variables distintas de `DB_SSL_CA` y sin tocar correo. Auto-Deploy permaneció en `Off`. No se ejecutó el script de restablecimiento de contraseña del admin.
+
+### 18.2 Cierre git de la fase anterior (PR #5)
+
+- Rama `chore/j-cierre` → PR #5 → merge `0160c87`; `npm run test:tools` 7/7 (exit 0).
+- `master` local quedó alineado con `origin/master` por *fast-forward*.
+- Migración 006: las columnas existen en Aiven (`varchar(50)`) pero la migración **no está registrada** en `schema_migrations` (solo 002, 003 y 004). Registrarla exige una escritura en Aiven, no autorizada en este bloque: queda pendiente de decisión.
+- Usuarios revisados en solo lectura: id 1 `Admin` sin cambios; id 2 `Admin 2` con refresh token actualizado el 2026-12-15T09:46:28Z. No se muestran contraseñas ni tokens. Pendiente decidir si esa segunda cuenta se conserva.
+
+### 18.3 Esqueletos que no desaparecían al hidratar (PR #6, `ec699bf`)
+
+Causa: el estado de carga se calculaba con un efecto que no se reevaluaba cuando `TransferState` ya traía datos; con respuestas vacías (por ejemplo `/matches/upcoming` con 0 filas) el esqueleto quedaba visible.
+
+Solución aplicada:
+
+- Señales de carga propiedad del servicio: `loadedMatches`, `loadedUpcomingMatches`, `loadedRecentResults` (`MatchesService`), `loadedFeaturedProducts`, `loadedCategories` (`ShopService`), `loadedPlayers`, `loadedTeams` (`PlayersService`).
+- `home`, `agenda` y `teams` derivan `loading` con `computed` a partir de esas señales.
+- `news-detail` limpia `loading` y marca `notFound` en cualquier emisión, incluido el `null` cacheado.
+- Se eliminó el helper `hideLoadingWhenData` y su spec.
+
+Auditoría del mismo patrón: `shop` ya limpiaba `isLoading` en las rutas de suscripción; `gallery` solo tenía esqueletos transitorios de `@defer`; los esqueletos de patrocinadores y de la home son *placeholders* de `@defer (on viewport)` por diseño, no estado de datos.
+
+Pruebas y comprobaciones:
+
+| Comprobación | Resultado |
+| --- | --- |
+| Frontend `npm test` | 21 archivos / 89 tests, exit 0 |
+| Backend `npm test` (antes de la CA) | 10 suites / 37 tests, exit 0 |
+| e2e Fase A (synchronize) | 7 suites / 50 tests, exit 0 |
+| e2e Fase B (`E2E_PRESERVE_SCHEMA=true`, `DB_SYNC=false`) | 7 suites / 50 tests, exit 0 |
+| `check-schema` local | 8 PASS / 0 FAIL / 2 WARN / 1 INFO |
+| Migraciones locales 001-006 | aplicadas; reaplicación idempotente (0 aplicadas / 6 omitidas) |
+
+Navegador local con build de producción y proxy temporal hacia la API real: `/` mostró 4 productos y 1 partido sin esqueletos de datos; `/agenda` 0 esqueletos con estado vacío en Próximos y 1 resultado; `/equipos` 3 equipos; `/galeria` estado vacío (la API devuelve 0 elementos); `/patrocinadores` 1 tarjeta y 2 respaldos por nombre; `/tienda` 12 productos; detalle de producto y noticia correctos.
+
+En producción, tras el despliegue, las rutas `/`, `/agenda`, `/equipos`, `/patrocinadores`, `/galeria`, `/tienda`, `/contacto`, el detalle de producto, la noticia y la página 404 respondieron 200 con HTML SSR. Los esqueletos de datos quedaron en 0. En `/` permanecen 4 líneas de esqueleto dentro del `@placeholder`/`@loading` de la sección de patrocinadores diferida hasta que esa sección entra en el viewport: es el comportamiento esperado de `@defer (on viewport)`, no un estado de carga bloqueado.
+
+### 18.4 Logos de patrocinadores (PR #6)
+
+- Origen: `sponsors.logo_url` apunta a `/assets/sponsors/valbrokers.png` y `/assets/sponsors/ayuntamiento.png`; los archivos no existían en el repositorio.
+- `sponsor-carousel` y `sponsors` muestran el nombre del patrocinador cuando la imagen falta o falla (`failedLogos` + `(error)`), con tests.
+- `angular.json` copia `src/assets/sponsors`; `src/assets/sponsors/README.md` documenta el formato.
+- Archivos esperados: `valbrokers.png` y `ayuntamiento.png`, PNG de 400×400 px, fondo transparente y menos de 100 KB. Acción del usuario: subirlos a `src/assets/sponsors/`. No se descargó ni inventó ningún logo.
+
+### 18.5 Validación del certificado TLS de la base de datos (PR #7, `50500d3`)
+
+Antes, la conexión usaba TLS con `rejectUnauthorized: false`: el tráfico iba cifrado pero no se validaba la cadena del servidor. Ahora:
+
+- `DB_SSL_CA` con un PEM válido → `ca` + `rejectUnauthorized: true`.
+- Sin `DB_SSL_CA` (o con un valor que no parece PEM) → comportamiento anterior y aviso en el arranque, sin imprimir valores de configuración.
+- `DB_SSL=DISABLED` → sin TLS.
+- `normalizePem` acepta saltos de línea reales y `\n` literales (Render suele guardar el valor en una línea).
+
+Pruebas:
+
+- `database.module.spec.ts` cubre las tres ramas y la normalización: 11 tests.
+- Backend completo: 10 suites / 42 tests, exit 0; `nest build` exit 0.
+- MariaDB local sin TLS (`DB_SSL=DISABLED`): `/api/v1/health` 200 `database: ok`; `/api/v1/teams` 200 con 3 equipos.
+- MariaDB local con `DB_SSL=REQUIRED` y sin CA: se registró el aviso esperado y se comprobó que no contenía host ni contraseña.
+
+En Render, `DB_SSL_CA` se guardó con **Save only** usando el PEM público de la CA (25 líneas verificadas, sin desplegar). El despliegue manual del backend (`dep-dch668uk1f9s739dfb90`, `02615c3`) quedó `Live` en 1m 16s: `/api/v1/health` 200 con `database: ok` y `environment: production`; `/api/v1/teams` 200; los logs no muestran el aviso de SSL sin validar ni errores.
+
+### 18.6 Plan gratuito de Render (investigación de solo lectura)
+
+| Tema | Dato | Fuente |
+| --- | --- | --- |
+| Horas gratuitas | 750 horas de instancia Free por workspace y mes natural; no se acumulan | https://render.com/docs/free#monthly-usage-limits |
+| Reparto | Son del workspace: las consumen todos los servicios web Free mientras están encendidos; los apagados no consumen | https://render.com/docs/free#monthly-usage-limits |
+| Apagado por inactividad | Tras 15 minutos sin tráfico entrante (HTTP o WebSocket); el siguiente acceso tarda alrededor de 1 minuto | https://render.com/docs/free#spinning-down-on-idle |
+| Al agotar las horas | Render suspende todos los servicios web Free del workspace hasta el día 1 del mes siguiente | https://render.com/docs/free#monthly-usage-limits |
+| SMTP | Los servicios web Free no pueden enviar por los puertos 25, 465 ni 587; el 25 está bloqueado en todos los servicios | https://render.com/docs/free#other-limitations |
+| Plan de pago mínimo | `0.5c-512mb` (antiguo Starter): 7 $/mes, 512 MB de RAM | https://render.com/pricing#compute |
+
+Viabilidad:
+
+- Un mes de 31 días son 744 horas; 750 horas alcanzan para **un** servicio encendido todo el mes, no para dos (≈1.488 horas).
+- Un ping cada 10 minutos mantiene el servicio despierto, pero consume horas aunque no haya usuarios; con dos servicios el cupo se agota a mitad de mes y Render suspende ambos.
+- Recomendación: no configurar ping doble. Si se quiere eliminar el arranque en frío que afecta al SSR, pasar solo el backend a `0.5c-512mb` (7 $/mes) y dejar el frontend en Free; el bloqueo SMTP también desaparece al usar un plan de pago.
+- Alternativa sin coste para el correo: proveedor por API HTTPS (el correo sigue aplazado y sin cambios en este bloque). No se configuró ningún ping.
+
+### 18.7 Verificación literal y cierre
+
+```text
+frontend: npm test                                  -> 89/89, exit 0
+frontend: npm run build                             -> exit 0
+backend:  npm test                                  -> 10 suites / 42 tests, exit 0
+backend:  npm run build (nest build)                -> exit 0
+e2e Fase A / Fase B                                 -> 50/50 y 50/50, exit 0
+local sin TLS: /api/v1/health                       -> 200 {"database":"ok"}
+local sin TLS: /api/v1/teams                        -> 200, 3 equipos
+local REQUIRED sin CA: aviso de DB_SSL_CA           -> sin host ni contraseña
+producción: /api/v1/health                          -> 200 database ok (production)
+producción: /api/v1/teams                           -> 200
+producción: rutas SSR comprobadas                   -> 10/10 con 200
+```
+
+Estado final: `master` en `02615c3`, backend desplegado en `02615c3` y frontend en `22e57cb`; Auto-Deploy `Off` en ambos servicios; sin rollback. Pendientes: registrar la 006 en `schema_migrations`, subir los dos PNG de patrocinadores, decidir el futuro de `Admin 2` y ejecutar el Bloque I (rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/`), que requiere esperar la confirmación del usuario.
