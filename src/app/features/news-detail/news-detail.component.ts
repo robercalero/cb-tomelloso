@@ -51,12 +51,15 @@ export class NewsDetailComponent implements OnInit {
           tap(n => {
             if (n && !isPlatformBrowser(this.platformId)) this.transferState.set(key, n);
           }),
-          catchError(() => {
-            this.notFound.set(true);
-            this.loading.set(false);
-            return of(null);
-          }),
+          catchError(() => of(null)),
         );
+      }),
+      // Cualquier respuesta (incluida la cacheada o vacía) termina la carga:
+      // si no hay noticia se muestra el estado "no encontrada", nunca un
+      // esqueleto infinito.
+      tap(n => {
+        this.loading.set(false);
+        if (!n) this.notFound.set(true);
       }),
     ),
     { initialValue: null }

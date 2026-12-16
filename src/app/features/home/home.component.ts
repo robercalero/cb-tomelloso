@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, effect, DestroyRef, PLATFORM_ID, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, DestroyRef, PLATFORM_ID, computed } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { Title, Meta } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
@@ -48,15 +48,6 @@ export class HomeComponent implements OnInit {
   private deferredTimeouts: ReturnType<typeof setTimeout>[] = [];
 
   constructor() {
-    effect(() => {
-      this.featuredProducts();
-      if (!this.productsResolved) {
-        this.productsResolved = true;
-        return;
-      }
-      this.loadingProducts.set(false);
-    });
-
     // NOTA: no se crea <link rel="preload"> manual para el hero.
     // La primera diapositiva ya lleva fetchpriority="high" + loading="eager"
     // en el propio <img> (news-slider). Un preload con URL fija (?w=640) no
@@ -69,8 +60,10 @@ export class HomeComponent implements OnInit {
   readonly heroSlides = this.newsService.heroSlides;
   readonly sponsors = this.sponsorsService.sponsors;
   readonly featuredProducts = this.shopService.featuredProducts;
-  readonly loadingProducts = signal(true);
-  private productsResolved = false;
+  // El esqueleto depende de si la API ya respondió, no de si la lista está
+  // vacía: una respuesta vacía (o hidratada desde TransferState) también lo
+  // apaga.
+  readonly loadingProducts = computed(() => !this.shopService.loadedFeaturedProducts());
 
   readonly stats = [
     { value: 40, label: 'Años de historia', icon: 'history' },

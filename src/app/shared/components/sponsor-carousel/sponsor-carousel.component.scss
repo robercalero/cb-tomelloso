@@ -63,16 +63,24 @@
   border-color: var(--color-accent);
 }
 
-.sponsor-initial {
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 1.5rem;
-  color: var(--color-primary);
+/* Respaldo cuando el logo no existe o falla: nombre del patrocinador,
+   discreto, sin romper el círculo. */
+.sponsor-logo-fallback {
+  padding: 0 6px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--color-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
-.sponsor-principal .sponsor-initial {
+.sponsor-principal .sponsor-logo-fallback {
   color: var(--color-white);
-  font-size: 1.8rem;
 }
 
 .sponsor-name {

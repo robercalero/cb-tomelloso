@@ -14,11 +14,16 @@
           <div class="main-sponsor-badge">Patrocinador Principal</div>
           <div class="main-sponsor-content">
             <div class="main-sponsor-logo">
-              @if (sponsor.logoUrl) {
-                <img [src]="sponsor.logoUrl" [alt]="sponsor.name" class="sponsor-big-img" appImgFallback />
+              @if (showLogo(sponsor)) {
+                <img
+                  [src]="sponsor.logoUrl"
+                  [alt]="sponsor.name"
+                  class="sponsor-big-img"
+                  (error)="onLogoError(sponsor.id)"
+                />
               } @else {
-                <div class="sponsor-big-placeholder">
-                  <span>{{ sponsor.name.charAt(0) }}{{ sponsor.name.charAt(1) }}</span>
+                <div class="sponsor-big-fallback">
+                  <span>{{ sponsor.name }}</span>
                 </div>
               }
             </div>
@@ -45,10 +50,16 @@
           @for (sponsor of otherSponsors(); track sponsor.id) {
             <a [href]="sponsor.websiteUrl || '#'" target="_blank" rel="noopener" class="sponsor-card" [class.sponsor-gold]="sponsor.tier === 'oro'" [attr.aria-label]="'Visitar sitio web de ' + sponsor.name">
               <div class="sponsor-card-logo" [class.border-gold]="sponsor.tier === 'oro'" [class.border-silver]="sponsor.tier === 'plata'">
-                @if (sponsor.logoUrl) {
-                  <img [src]="sponsor.logoUrl" [alt]="sponsor.name" class="sponsor-card-img" loading="lazy" appImgFallback />
+                @if (showLogo(sponsor)) {
+                  <img
+                    [src]="sponsor.logoUrl"
+                    [alt]="sponsor.name"
+                    class="sponsor-card-img"
+                    loading="lazy"
+                    (error)="onLogoError(sponsor.id)"
+                  />
                 } @else {
-                  <span class="sponsor-card-initial">{{ sponsor.name.charAt(0) }}</span>
+                  <span class="sponsor-card-fallback">{{ sponsor.name }}</span>
                 }
               </div>
               <h3 class="sponsor-card-name">{{ sponsor.name }}</h3>

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { Title, Meta } from '@angular/platform-browser';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatIconModule } from '@angular/material/icon';
@@ -31,8 +31,7 @@ export class TeamsComponent implements OnInit {
   readonly teams = this.playersService.teams;
   readonly recentResults = this.matchesService.recentResults;
   readonly activeTab = signal(0);
-  readonly loadingTeams = signal(true);
-  private loadingResolved = false;
+  readonly loadingTeams = computed(() => !this.playersService.loadedTeams());
 
   readonly teamTabs = ['Senior Autonómica', 'Júnior', 'Categorías Base'];
 
@@ -59,24 +58,6 @@ export class TeamsComponent implements OnInit {
 
   readonly classificationUrl = 'https://fbclm.net/pagina-de-grupo/?id=952';
   readonly ascensoUrl = 'https://fbclm.net/pagina-de-grupo/?id=1019';
-
-  constructor() {
-    effect(() => {
-      // Con hidratación, TransferState puede entregar los equipos antes de la
-      // primera ejecución del efecto. En ese caso hay que ocultar el esqueleto
-      // ya, sin esperar una segunda emisión que nunca llegará.
-      if (this.teams().length > 0) {
-        this.loadingResolved = true;
-        this.loadingTeams.set(false);
-        return;
-      }
-      if (!this.loadingResolved) {
-        this.loadingResolved = true;
-        return;
-      }
-      this.loadingTeams.set(false);
-    });
-  }
 
   ngOnInit(): void {
     this.title.setTitle(`Equipos - ${environment.titleSuffix}`);

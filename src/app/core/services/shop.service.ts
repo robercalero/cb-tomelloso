@@ -13,21 +13,33 @@ export class ShopService {
   private _featuredProducts = signal<Product[]>([]);
   private _categories = signal<ProductCategory[]>([]);
 
+  // `loaded` se marca al recibir la respuesta (aunque sea vacía o falle).
+  private _loadedFeaturedProducts = signal(false);
+  private _loadedCategories = signal(false);
+
   readonly featuredProducts = this._featuredProducts.asReadonly();
   readonly categories = this._categories.asReadonly();
+  readonly loadedFeaturedProducts = this._loadedFeaturedProducts.asReadonly();
+  readonly loadedCategories = this._loadedCategories.asReadonly();
 
   loadFeaturedProducts(): void {
     this.api.get<Product[]>('shop/products/featured').pipe(
       catchError(() => of([] as Product[])),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(p => this._featuredProducts.set(p));
+    ).subscribe(p => {
+      this._featuredProducts.set(p);
+      this._loadedFeaturedProducts.set(true);
+    });
   }
 
   loadCategories(): void {
     this.api.get<ProductCategory[]>('shop/categories').pipe(
       catchError(() => of([] as ProductCategory[])),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(c => this._categories.set(c));
+    ).subscribe(c => {
+      this._categories.set(c);
+      this._loadedCategories.set(true);
+    });
   }
 
   getProducts(filters: {

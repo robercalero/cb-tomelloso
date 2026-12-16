@@ -77,20 +77,25 @@
   flex-shrink: 0;
 }
 
-.sponsor-big-placeholder {
+.sponsor-big-fallback {
   width: 120px;
   height: 120px;
   border-radius: 50%;
-  background: var(--gradient-primary);
+  background: var(--color-light);
+  border: 2px solid var(--color-border);
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  padding: 10px;
+  overflow: hidden;
 
   span {
-    font-family: var(--font-heading);
-    font-weight: 800;
-    font-size: 2rem;
-    color: var(--color-white);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
   }
 }
 
@@ -165,11 +170,14 @@
   object-fit: cover;
 }
 
-.sponsor-card-initial {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 1.5rem;
-  opacity: 0.7;
+.sponsor-card-fallback {
+  padding: 0 8px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.85);
+  overflow-wrap: anywhere;
 }
 
 .sponsor-card-name {

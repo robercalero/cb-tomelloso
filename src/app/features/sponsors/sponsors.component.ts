@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, computed, signal } from '@angular/core';
 import { Title, Meta } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { TitleCasePipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { SponsorsService } from '../../core/services/sponsors.service';
-import { ImgFallbackDirective } from '../../shared/directives/img-fallback.directive';
+import { Sponsor } from '../../models/sponsor.model';
 import { environment } from '../../../environments/environment';
 
 interface SponsorPlan {
@@ -22,8 +22,7 @@ interface SponsorPlan {
     RouterLink,
     TitleCasePipe,
     MatIconModule,
-    MatButtonModule,
-    ImgFallbackDirective
+    MatButtonModule
   ],
   templateUrl: './sponsors.component.html',
   styleUrl: './sponsors.component.scss',
@@ -37,6 +36,17 @@ export class SponsorsComponent implements OnInit {
   readonly sponsors = this.sponsorsService.sponsors;
   readonly mainSponsor = computed(() => this.sponsors().find(s => s.tier === 'principal'));
   readonly otherSponsors = computed(() => this.sponsors().filter(s => s.tier !== 'principal'));
+
+  // Logos que el navegador no pudo cargar: se sustituyen por el nombre.
+  private readonly failedLogos = signal<ReadonlySet<number>>(new Set());
+
+  showLogo(sponsor: Sponsor): boolean {
+    return Boolean(sponsor.logoUrl) && !this.failedLogos().has(sponsor.id);
+  }
+
+  onLogoError(sponsorId: number): void {
+    this.failedLogos.update(prev => new Set(prev).add(sponsorId));
+  }
 
   readonly plans: SponsorPlan[] = [
     {

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal, computed, PLATFORM_ID, afterNextRender } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit, signal, computed, PLATFORM_ID, afterNextRender } from '@angular/core';
 import { Title, Meta } from '@angular/platform-browser';
 import { isPlatformBrowser } from '@angular/common';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -54,12 +54,9 @@ export class AgendaComponent implements OnInit {
     if (!filter) return this.matches();
     return this.matches().filter(m => m.competition === filter);
   });
-  readonly loadingUpcoming = signal(true);
-  readonly loadingResults = signal(true);
-  readonly loadingAll = signal(true);
-  private upcomingResolved = false;
-  private resultsResolved = false;
-  private allResolved = false;
+  readonly loadingUpcoming = computed(() => !this.matchesService.loadedUpcomingMatches());
+  readonly loadingResults = computed(() => !this.matchesService.loadedRecentResults());
+  readonly loadingAll = computed(() => !this.matchesService.loadedMatches());
 
   // Opciones derivadas de los datos (no hardcodeadas): cualquier
   // competición nueva aparece sola en el filtro.
@@ -131,29 +128,5 @@ export class AgendaComponent implements OnInit {
         this.viewDate.set(new Date(now.getFullYear(), now.getMonth(), 1));
       });
     }
-    effect(() => {
-      this.upcomingMatches();
-      if (!this.upcomingResolved) {
-        this.upcomingResolved = true;
-        return;
-      }
-      this.loadingUpcoming.set(false);
-    });
-    effect(() => {
-      this.recentResults();
-      if (!this.resultsResolved) {
-        this.resultsResolved = true;
-        return;
-      }
-      this.loadingResults.set(false);
-    });
-    effect(() => {
-      this.matches();
-      if (!this.allResolved) {
-        this.allResolved = true;
-        return;
-      }
-      this.loadingAll.set(false);
-    });
   }
 }
