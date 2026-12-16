@@ -262,6 +262,8 @@ Motivos:
 
 Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy el primer acceso sigue siendo frío; el ping no sustituye al smoke test.
 
+**Revisión 2026-12-16:** Render concede 750 horas Free por workspace y mes natural; un mes de 31 días son 744 h, así que solo alcanza para **un** servicio encendido de forma continua. Con dos servicios, un ping doble agotaría el cupo a mitad de mes y Render suspendería ambos hasta el día 1 siguiente. Por eso **no se ha configurado ningún ping**; la alternativa de pasar solo el backend a `0.5c-512mb` (7 $/mes) se detalla en el §15.4 y en el informe §18.6.
+
 ---
 
 ## 9. Pendientes y decisiones
@@ -270,13 +272,17 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 | --- | --- |
 | Migraciones y e2e contra MySQL 8.4 real | **PENDIENTE EN MYSQL 8.4** (solo MariaDB 12.3.2 local) |
 | Pago real con Stripe (`sk_live_`) y webhook firmado en Render | **PENDIENTE EN PRODUCCIÓN** |
-| Envío real de correo SMTP: faltan `MAIL_USER` y `MAIL_PASS` en el panel (el resto de `MAIL_*` ya está configurado) | **PENDIENTE DE ACCIÓN DEL USUARIO** |
+| Envío real de correo: Render bloquea 25/465/587 en servicios Free, así que Gmail SMTP no funciona mientras el backend siga en Free; faltan además `MAIL_USER` y `MAIL_PASS` | **APLAZADO** hasta cambiar a API HTTPS o plan de pago (§15.4) |
 | Importación real de Instagram en Render | **PENDIENTE EN PRODUCCIÓN** |
 | Cabeceras CSP/HSTS servidas por Render tras el próximo deploy | **PENDIENTE EN PRODUCCIÓN** |
 | Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **PENDIENTE DE ACCIÓN DEL USUARIO** |
 | `render.yaml` frente al panel | **DECIDIDO**: el panel es la fuente de verdad; `render.yaml` queda como documentación |
 | Despliegue del código de `chore/audit-hardening` (Bloque H) | **HECHO** el 2026-12-13: backend y frontend en `998fea1` |
 | Reactivar Auto-Deploy en ambos servicios tras verificar el despliegue | **PENDIENTE DE CONFIRMACIÓN DEL USUARIO** (sigue en `Off`) |
+| SSL de BD validado con `DB_SSL_CA` en producción | **HECHO** el 2026-12-16: backend `02615c3`, health 200 |
+| Registro de la migración 006 en `schema_migrations` | **PENDIENTE DE AUTORIZACIÓN**: requiere escritura en Aiven |
+| Logos `valbrokers.png` y `ayuntamiento.png` | **PENDIENTE DE ACCIÓN DEL USUARIO**: 400×400 px, PNG transparente, <100 KB |
+| Ping externo cada 10 minutos | **NO CONFIGURADO**: 750 h/mes no cubren dos servicios (§15.4) |
 | 40 vulnerabilidades moderadas de producción en el backend (cadena `@nestjs-modules/mailer` → `mjml`/`juice` → `css-what`) | **DOCUMENTADO**: solo hay fix con `--force` (cambio breaking) |
 
 ---
@@ -597,3 +603,57 @@ Verificaciones:
 - Los commits locales de este bloque (script de reset, corrección de tallas y documentación del Bloque J) siguen sin publicar.
 - Auto-Deploy sigue en `Off`.
 
+
+---
+
+## 15. Despliegue del 2026-12-16 - hidratación, logos y SSL de BD
+
+### 15.1 Fusiones y despliegues manuales
+
+| Cambio | Rama / PR | Merge | Despliegue | Resultado |
+| --- | --- | --- | --- | --- |
+| Esqueletos al hidratar + respaldo de logos | `fix/j-hidratacion-patrocinadores`, PR #6 | `22e57cb` (merge commit) | Frontend `dep-dch60epksfps738ke5ng`, manual | `Live` en 57,5 s |
+| `DB_SSL_CA` opcional y validación TLS | `fix/db-ssl-ca`, PR #7 | `02615c3` (merge commit) | Backend `dep-dch668uk1f9s739dfb90`, manual | `Live` en 1m 16s |
+
+Nada se publicó directamente en `master`; Auto-Deploy siguió en `Off` y no hizo falta rollback.
+
+### 15.2 Frontend (`22e57cb`)
+
+Verificación en producción con navegador y peticiones SSR:
+
+| Ruta | Comprobación |
+| --- | --- |
+| `/` | 4 productos y 1 tarjeta de partido; 0 esqueletos de datos |
+| `/agenda` | 0 esqueletos; Próximos con estado vacío; Resultados 1 tarjeta; Todos 2 |
+| `/equipos` | 3 nombres de equipo |
+| `/patrocinadores` | 1 tarjeta y 2 respaldos por nombre (faltan los PNG) |
+| `/galeria` | Estado vacío (la API devuelve 0 elementos) |
+| `/tienda` | 12 productos; 12 imágenes externas devuelven 504 (dominios de terceros) |
+| `/tienda/pedido/CBT-2026-0010?email=…` | Pedido visible, 0 esqueletos |
+| Detalle de producto, noticia, 404 | Render correctos |
+
+- Las 10 rutas probadas por HTTP respondieron 200 con HTML SSR.
+- En `/` quedan 4 líneas de esqueleto dentro del `@placeholder`/`@loading` de la sección de patrocinadores diferida hasta que entra en el viewport; al hacer scroll desaparecen y se muestran los respaldos por nombre. Es el comportamiento de `@defer (on viewport)`, no un esqueleto de datos atascado.
+- Consola sin errores en `/` y `/agenda`. En `/tienda` solo aparecen los 504 de imágenes de terceros.
+- Logs del servicio: arranque correcto, aviso de `trustProxyHeaders` de Angular y `SSR Timeout` en peticiones `HEAD` a `/tienda/pedido/...` lanzadas desde fuera (se sirvió el fallback CSR); sin errores de la aplicación.
+
+### 15.3 Backend (`02615c3`) y SSL de la base de datos
+
+- `DB_SSL_CA` guardada con **Save only** usando el PEM público de la CA de Aiven (25 líneas verificadas en el panel). No se modificó ninguna otra variable y no se lanzó despliegue al guardar.
+- Despliegue manual `dep-dch668uk1f9s739dfb90` en `02615c3`, `Live` en 1m 16s.
+- `GET /api/v1/health` → 200 `{"status":"ok","database":"ok","environment":"production"}`.
+- `GET /api/v1/teams` → 200.
+- Logs: sin el aviso `DB_SSL_CA no configurada` y sin `ERROR`; la conexión TLS se estableció validando la cadena del servidor.
+
+### 15.4 Correo: bloqueo SMTP del plan Free (aplazado)
+
+- Render bloquea el tráfico saliente por los puertos **25, 465 y 587** en los servicios web Free (el puerto 25 está bloqueado en todos los servicios). El aviso es de septiembre de 2025 y sigue en la documentación oficial consultada el 2026-12-16: <https://render.com/docs/free#other-limitations>.
+- Consecuencia: Gmail por SMTP (465/587) **no funcionará** mientras el backend siga en el plan Free; los envíos fallarán con timeout, como ya se vio en las pruebas de pedidos.
+- Opciones previstas: proveedor de correo por **API HTTPS** o pasar el backend a un plan de pago. El bloqueo de 465/587 es específico del plan Free; el plan mínimo `0.5c-512mb` cuesta 7 $/mes (<https://render.com/pricing#compute>).
+- En este bloque no se tocó Brevo, ni `MAIL_USER`/`MAIL_PASS`, ni el servicio de correo.
+
+### 15.5 Estado final
+
+- Backend en `02615c3`; frontend en `22e57cb`; `master` en `02615c3`.
+- Auto-Deploy `Off` en ambos servicios; sin rollback.
+- Pendientes: registrar la migración 006 en `schema_migrations` (requiere escritura en Aiven), subir `valbrokers.png` y `ayuntamiento.png` (400×400 px, PNG transparente, <100 KB) a `src/assets/sponsors/`, decidir si se conserva la cuenta `Admin 2` y ejecutar el Bloque I cuando el usuario lo autorice.
