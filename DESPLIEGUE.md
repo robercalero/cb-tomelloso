@@ -275,12 +275,12 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 | Envío real de correo: Render bloquea 25/465/587 en servicios Free, así que Gmail SMTP no funciona mientras el backend siga en Free; faltan además `MAIL_USER` y `MAIL_PASS` | **APLAZADO** hasta cambiar a API HTTPS o plan de pago (§15.4) |
 | Importación real de Instagram en Render | **PENDIENTE EN PRODUCCIÓN** |
 | Cabeceras CSP/HSTS servidas por Render tras el próximo deploy | **PENDIENTE EN PRODUCCIÓN** |
-| Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **PENDIENTE DE ACCIÓN DEL USUARIO** |
+| Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **ROTACIÓN HECHA** el 2026-12-16; borrado de los archivos locales pendiente del OK final |
 | `render.yaml` frente al panel | **DECIDIDO**: el panel es la fuente de verdad; `render.yaml` queda como documentación |
 | Despliegue del código de `chore/audit-hardening` (Bloque H) | **HECHO** el 2026-12-13: backend y frontend en `998fea1` |
 | Reactivar Auto-Deploy en ambos servicios tras verificar el despliegue | **PENDIENTE DE CONFIRMACIÓN DEL USUARIO** (sigue en `Off`) |
 | SSL de BD validado con `DB_SSL_CA` en producción | **HECHO** el 2026-12-16: backend `02615c3`, health 200 |
-| Registro de la migración 006 en `schema_migrations` | **PENDIENTE DE AUTORIZACIÓN**: requiere escritura en Aiven |
+| Registro de la migración 006 en `schema_migrations` | **HECHO**: migraciones 002, 003 y 004 registradas el 2026-12-11 y la 006 el 2026-12-16 |
 | Logos `valbrokers.png` y `ayuntamiento.png` | **PENDIENTE DE ACCIÓN DEL USUARIO**: 400×400 px, PNG transparente, <100 KB |
 | Ping externo cada 10 minutos | **NO CONFIGURADO**: 750 h/mes no cubren dos servicios (§15.4) |
 | 40 vulnerabilidades moderadas de producción en el backend (cadena `@nestjs-modules/mailer` → `mjml`/`juice` → `css-what`) | **DOCUMENTADO**: solo hay fix con `--force` (cambio breaking) |
@@ -656,4 +656,88 @@ Verificación en producción con navegador y peticiones SSR:
 
 - Backend en `02615c3`; frontend en `22e57cb`; `master` en `02615c3`.
 - Auto-Deploy `Off` en ambos servicios; sin rollback.
-- Pendientes: registrar la migración 006 en `schema_migrations` (requiere escritura en Aiven), subir `valbrokers.png` y `ayuntamiento.png` (400×400 px, PNG transparente, <100 KB) a `src/assets/sponsors/`, decidir si se conserva la cuenta `Admin 2` y ejecutar el Bloque I cuando el usuario lo autorice.
+- Pendientes: subir `valbrokers.png` y `ayuntamiento.png` (400×400 px, PNG transparente, <100 KB) a `src/assets/sponsors/`. El resto de puntos de esta línea (registro de la migración 006, decisión sobre `Admin 2` y Bloque I) ya están resueltos; ver la sección 16.
+
+---
+
+## 16. Credenciales de Aiven, migraciones futuras y cuentas admin (2026-12-17)
+
+**Estado actual (a 2026-12-17):** rotación de credenciales de Aiven hecha el 2026-12-16; migraciones 002, 003 y 004 registradas el 2026-12-11 y la 006 el 2026-12-16; cuenta admin id 1 desactivada; Admin 2 en uso.
+
+### 16.1 Migraciones futuras contra Aiven
+
+**Aviso: sin `--allow-remote`, los comandos de `database/` actúan sobre la base LOCAL.** `migrate.js` y `check-schema.js` cargan siempre `backend/.env` (con `override: false`). `backend/.env.aiven` **solo se carga si se pasa `--allow-remote`**, y en ese caso con `override: true`. Si existe un destino remoto en el entorno y falta `--allow-remote`, el script aborta.
+
+Qué hace cada script de `backend/package.json` (la raíz no define scripts `db:*`):
+
+| Script | Ejecuta | Qué hace |
+| --- | --- | --- |
+| `db:status` | `node ../database/migrate.js --status` | Solo lectura: muestra aplicadas/pendientes y el estado del checksum. No crea `schema_migrations`. |
+| `db:dry-run` | `node ../database/migrate.js --dry-run` | Solo lectura: preflight de las pendientes sin escribir nada. En remoto omite 001 (solo local) y 005 (opcional) salvo `--include-optional`. |
+| `db:migrate` | `node ../database/migrate.js --apply` | Aplica pendientes, ejecuta preflight y verificación posterior, y las registra en `schema_migrations`. En remoto exige `--allow-remote` **y** `ALLOW_AIVEN=true`. |
+| `db:check` | `node ../database/check-schema.js` | Solo lectura: comprueba el esquema esperado (columnas, índices, enums, collations, `schema_migrations`). Sale con código 1 si hay `FAIL`. |
+| `db:check:duplicates` | `node ../database/check-schema.js --duplicates` | Solo lectura: busca `stripe_session_id` duplicados en `orders`. |
+
+Preparación del entorno temporal (ignorado por git):
+
+1. Crear `backend/.env.aiven` con `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` (contraseña vigente), `DB_NAME`, `DB_SSL=REQUIRED` y `DB_SSL_CA`.
+2. `DB_SSL_CA` puede ser una **ruta absoluta** o una ruta **relativa a `backend/`** (por ejemplo `certs/aiven-ca.pem`); los scripts resuelven las relativas desde `backend/`. La CA de respaldo está en `C:\Backups\cbtomelloso\aiven-ca.pem`, fuera del repositorio; si se usa una copia local, guardarla en `backend/certs/` (también ignorado por git). No versionar ninguna.
+3. Desde `backend/`, revisar primero (solo lectura) contra Aiven:
+
+```powershell
+npm run db:status -- --allow-remote
+npm run db:dry-run -- --allow-remote
+npm run db:check -- --allow-remote
+```
+
+4. Para aplicar, solo después de revisar el `--dry-run` y con copia de seguridad previa, definir `ALLOW_AIVEN` en la sesión de PowerShell, aplicar y quitarla después:
+
+```powershell
+$env:ALLOW_AIVEN = 'true'
+npm run db:migrate -- --allow-remote
+Remove-Item Env:ALLOW_AIVEN
+```
+
+`ALLOW_AIVEN` solo es obligatoria para aplicar (o hacer baseline) en remoto; no hace falta para `db:status`, `db:dry-run` ni `db:check`. Si el comando falla, ejecutar igualmente `Remove-Item Env:ALLOW_AIVEN` para no dejar la variable activa en la sesión. Se puede comprobar con `Test-Path Env:ALLOW_AIVEN` (debe devolver `False`).
+
+5. Verificar de nuevo con `npm run db:status -- --allow-remote` y `npm run db:check -- --allow-remote`.
+
+6. **Al terminar, borrar** `backend/.env.aiven` y cualquier copia local de la CA en `backend/certs/`. La copia de respaldo de la CA en `C:\Backups\cbtomelloso\aiven-ca.pem` se conserva fuera del repositorio.
+
+No guardar valores reales en este documento ni en commits. `backend/.env.aiven` y `backend/certs/` ya están en `.gitignore`.
+
+### 16.2 Renovación de la CA de Aiven
+
+Si Aiven renueva o rota su CA, las conexiones con `DB_SSL=REQUIRED` y `DB_SSL_CA` fallarán al validar el certificado. En ese caso:
+
+- Descargar la nueva CA desde el panel de Aiven y actualizar la copia de respaldo en `C:\Backups\cbtomelloso\aiven-ca.pem`.
+- Actualizar la variable de entorno `DB_SSL_CA` en el servicio backend de Render con el PEM nuevo (manteniendo `DB_SSL=REQUIRED`).
+- Aplicar el cambio con un **Manual Deploy** del backend (Auto-Deploy permanece en `Off`) y comprobar `GET /api/v1/health`.
+- Sustituir también la CA local temporal antes de la siguiente migración.
+
+### 16.3 Desactivación de la cuenta admin id 1 (2026-12-17)
+
+Antes de tocar Aiven se hizo una copia de la tabla `users` en `C:\Backups\cbtomelloso\users_aiven_20261217_115608.sql` (fuera del repositorio) y se comprobó que la cuenta id 2 era administradora activa y que no había referencias externas a los usuarios.
+
+La desactivación se hizo con una única sentencia parametrizada dentro de una transacción, después de verificar que la cuenta id 2 seguía siendo `admin` activa y antes del `COMMIT`:
+
+```sql
+UPDATE users SET is_active = 0, refresh_token = NULL WHERE id = 1;
+```
+
+Resultado: 1 fila afectada. La cuenta id 2 no se modificó. El login, la validación del JWT y la renovación del token rechazan a los usuarios con `is_active = 0`, por lo que la cuenta id 1 dejó de poder iniciar sesión y los tokens previos quedaron invalidados.
+
+### 16.4 Reactivación de la cuenta admin id 1
+
+Sentencia inversa, solo con autorización expresa y tras revisar qué cuentas admin existen:
+
+```sql
+UPDATE users SET is_active = 1 WHERE id = 1;
+```
+
+Notas:
+
+- Ejecutarla de forma parametrizada y en transacción, verificando `id = 1` y que la cuenta id 2 sigue intacta antes del `COMMIT`.
+- No hace falta tocar `refresh_token` (permanece en `NULL`): la cuenta tendrá que iniciar sesión de nuevo.
+- No rotar los secretos JWT para esta operación.
+- No usar el panel para borrar cuentas como sustituto de esta sentencia: el borrado de usuarios es lógico y no protege contra dejar el sistema sin administradores.
