@@ -60,6 +60,41 @@ const LOCAL_ONLY = new Set(['001']);
 const NON_BASELINEABLE = new Set(['003']);
 const OPTIONAL = new Set(['005']);
 
+// Checksums de migraciones:
+// - Al registrar una migracion NUEVA se guarda el SHA-256 del texto normalizado a LF y sin BOM.
+// - Al comparar con un checksum ya registrado se aceptan tres variantes del archivo actual:
+//   1) bytes tal cual se leen, 2) texto normalizado a LF (sin BOM), 3) texto normalizado a CRLF (sin BOM).
+//   Asi un cambio de saltos de linea (CRLF <-> LF) no se confunde con un cambio real de contenido.
+function sha256Hex(text) {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
+function checksumVariants(sql) {
+  const raw = String(sql);
+  const withoutBom = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  const lf = withoutBom.replace(/\r\n?/g, '\n');
+  const crlf = lf.replace(/\n/g, '\r\n');
+  return { raw: sha256Hex(raw), lf: sha256Hex(lf), crlf: sha256Hex(crlf) };
+}
+
+function canonicalChecksum(sql) {
+  return checksumVariants(sql).lf;
+}
+
+// 'exacto' | 'saltos-de-linea' | 'contenido-distinto'
+function compareChecksum(sql, recorded) {
+  const variants = checksumVariants(sql);
+  if (recorded === variants.raw) return 'exacto';
+  if (recorded === variants.lf || recorded === variants.crlf) return 'saltos-de-linea';
+  return 'contenido-distinto';
+}
+
+function checksumLabel(comparison) {
+  if (comparison === 'exacto') return 'checksum OK';
+  if (comparison === 'saltos-de-linea') return 'checksum OK (solo saltos de línea)';
+  return 'CHECKSUM DISTINTO (contenido distinto)';
+}
+
 // SSL opcional con CA propia (Aiven). Solo afecta a runner/check-schema:
 // la aplicacion en produccion sigue usando `ssl: {}`.
 function buildSslConfig() {
@@ -137,7 +172,7 @@ function loadMigrations() {
         version,
         name: file,
         sql,
-        checksum: crypto.createHash('sha256').update(sql).digest('hex'),
+        checksum: canonicalChecksum(sql),
       };
     });
 }
@@ -425,7 +460,7 @@ async function cmdStatus(conn) {
       console.log(`PENDIENTE  ${migration.version}  ${migration.name} ${labels}`.trimEnd());
       continue;
     }
-    const checksum = row.checksum === migration.checksum ? 'checksum OK' : 'CHECKSUM DISTINTO';
+    const checksum = checksumLabel(compareChecksum(migration.sql, row.checksum));
     console.log(
       `APLICADA   ${migration.version}  ${migration.name} ${labels} (${row.applied_by}, ${row.applied_at}, ${checksum})`.trimEnd(),
     );
@@ -441,7 +476,19 @@ async function cmdDryRun(conn) {
   console.log('');
   for (const migration of loadMigrations()) {
     if (applied.has(migration.version)) {
-      console.log(`SKIP       ${migration.version}  ${migration.name} (ya aplicada)`);
+      const existing = applied.get(migration.version);
+      const comparison = compareChecksum(migration.sql, existing.checksum);
+      if (comparison === 'contenido-distinto') {
+        console.warn(
+          `AVISO: ${migration.version} ya aplicada pero el contenido del archivo es distinto al registrado. No se reaplica.`,
+        );
+      } else if (comparison === 'saltos-de-linea') {
+        console.log(
+          `SKIP       ${migration.version}  ${migration.name} (ya aplicada; checksum equivalente por saltos de línea)`,
+        );
+      } else {
+        console.log(`SKIP       ${migration.version}  ${migration.name} (ya aplicada)`);
+      }
       continue;
     }
     if (LOCAL_ONLY.has(migration.version) && isRemote) {
@@ -480,8 +527,15 @@ async function cmdApply(conn) {
   for (const migration of loadMigrations()) {
     const existing = applied.get(migration.version);
     if (existing) {
-      if (existing.checksum !== migration.checksum) {
-        console.warn(`AVISO: ${migration.version} ya aplicada pero el checksum del archivo cambio. No se reaplica.`);
+      const comparison = compareChecksum(migration.sql, existing.checksum);
+      if (comparison === 'contenido-distinto') {
+        console.warn(
+          `AVISO: ${migration.version} ya aplicada pero el contenido del archivo es distinto al registrado. No se reaplica.`,
+        );
+      } else if (comparison === 'saltos-de-linea') {
+        console.log(
+          `SKIP       ${migration.version}  ${migration.name} (ya aplicada; checksum equivalente por saltos de línea)`,
+        );
       } else {
         console.log(`SKIP       ${migration.version}  ${migration.name} (ya aplicada)`);
       }
@@ -623,9 +677,19 @@ async function main() {
   }
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((error) => {
-    console.error('ERROR FATAL:', sanitize(error && (error.stack || error.message) ? error.stack || error.message : error));
-    process.exit(1);
-  });
+if (require.main === module) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((error) => {
+      console.error('ERROR FATAL:', sanitize(error && (error.stack || error.message) ? error.stack || error.message : error));
+      process.exit(1);
+    });
+}
+
+module.exports = {
+  checksumVariants,
+  canonicalChecksum,
+  compareChecksum,
+  checksumLabel,
+  loadMigrations,
+};

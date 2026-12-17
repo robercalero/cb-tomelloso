@@ -69,6 +69,22 @@ El runner:
 - No aplica `005` salvo que se pase `--include-optional`.
 - Detecta duplicados de `stripe_session_id` y aborta con la consulta de localización.
 
+## Checksums de migraciones
+
+`schema_migrations.checksum` guarda el SHA-256 del SQL de cada migración.
+
+- **Migraciones nuevas:** se registra el hash del texto normalizado a **LF y sin BOM**.
+- **Comparación con un checksum ya registrado:** se aceptan tres variantes del archivo actual:
+  1. bytes tal cual se leen (sin transformar);
+  2. texto normalizado a LF y sin BOM;
+  3. texto normalizado a CRLF y sin BOM.
+- **Resultado de la comparación:**
+  - `exacto` → `checksum OK`.
+  - `saltos-de-linea` → `checksum OK (solo saltos de línea)`; no es un aviso. Solo cambió el fin de línea (CRLF ↔ LF, habitual en Windows con `core.autocrlf=true`).
+  - `contenido-distinto` → `CHECKSUM DISTINTO (contenido distinto)` y aviso en `--apply` y `--dry-run`. El SQL cambió de verdad: revísalo. El runner no reaplica una migración ya registrada.
+- Un cambio real de contenido (texto distinto, aunque solo sea un carácter o una línea) no coincide con ninguna de las tres variantes y siempre avisa.
+- `.gitattributes` fija `*.sql text eol=lf` para que los `.sql` se hagan checkout con LF en cualquier sistema.
+
 ## Baseline
 
 El baseline marca una migración como aplicada **sin ejecutar SQL**. Solo se permite con confirmación explícita:
