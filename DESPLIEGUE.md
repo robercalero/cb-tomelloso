@@ -275,12 +275,12 @@ Limitaciones: si el monitor falla, vuelve el arranque en frío; tras cada deploy
 | Envío real de correo: Render bloquea 25/465/587 en servicios Free, así que Gmail SMTP no funciona mientras el backend siga en Free; faltan además `MAIL_USER` y `MAIL_PASS` | **APLAZADO** hasta cambiar a API HTTPS o plan de pago (§15.4) |
 | Importación real de Instagram en Render | **PENDIENTE EN PRODUCCIÓN** |
 | Cabeceras CSP/HSTS servidas por Render tras el próximo deploy | **PENDIENTE EN PRODUCCIÓN** |
-| Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **ROTACIÓN HECHA** el 2026-12-17; borrado de los archivos locales pendiente del OK final |
+| Rotación de la contraseña de Aiven y borrado de `backend/.env.aiven` y `backend/certs/` | **ROTACIÓN HECHA** el 2026-12-16; borrado de los archivos locales pendiente del OK final |
 | `render.yaml` frente al panel | **DECIDIDO**: el panel es la fuente de verdad; `render.yaml` queda como documentación |
 | Despliegue del código de `chore/audit-hardening` (Bloque H) | **HECHO** el 2026-12-13: backend y frontend en `998fea1` |
 | Reactivar Auto-Deploy en ambos servicios tras verificar el despliegue | **PENDIENTE DE CONFIRMACIÓN DEL USUARIO** (sigue en `Off`) |
 | SSL de BD validado con `DB_SSL_CA` en producción | **HECHO** el 2026-12-16: backend `02615c3`, health 200 |
-| Registro de la migración 006 en `schema_migrations` | **HECHO** el 2026-12-17: migraciones 002, 003, 004 y 006 registradas |
+| Registro de la migración 006 en `schema_migrations` | **HECHO**: migraciones 002, 003 y 004 registradas el 2026-12-11 y la 006 el 2026-12-16 |
 | Logos `valbrokers.png` y `ayuntamiento.png` | **PENDIENTE DE ACCIÓN DEL USUARIO**: 400×400 px, PNG transparente, <100 KB |
 | Ping externo cada 10 minutos | **NO CONFIGURADO**: 750 h/mes no cubren dos servicios (§15.4) |
 | 40 vulnerabilidades moderadas de producción en el backend (cadena `@nestjs-modules/mailer` → `mjml`/`juice` → `css-what`) | **DOCUMENTADO**: solo hay fix con `--force` (cambio breaking) |
@@ -662,7 +662,7 @@ Verificación en producción con navegador y peticiones SSR:
 
 ## 16. Credenciales de Aiven, migraciones futuras y cuentas admin (2026-12-17)
 
-**Estado actual (2026-12-17):** rotación de credenciales de Aiven hecha; migraciones 002, 003, 004 y 006 registradas en `schema_migrations`; cuenta admin id 1 desactivada; Admin 2 en uso.
+**Estado actual (a 2026-12-17):** rotación de credenciales de Aiven hecha el 2026-12-16; migraciones 002, 003 y 004 registradas el 2026-12-11 y la 006 el 2026-12-16; cuenta admin id 1 desactivada; Admin 2 en uso.
 
 ### 16.1 Migraciones futuras contra Aiven
 
