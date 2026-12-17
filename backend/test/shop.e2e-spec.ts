@@ -1,5 +1,7 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { Product } from '../src/shop/products/entities/product.entity';
 import { ProductCategory } from '../src/shop/product-categories/entities/product-category.entity';
@@ -717,5 +719,74 @@ describe('Tienda: carrito, pedidos, stock y Stripe (e2e)', () => {
     expect(reactivated.body.isActive).toBe(true);
     const after = await request(ctx.http).get('/api/v1/shop/products?limit=50').expect(200);
     expect(sortedIds(after.body)).toEqual(bothIds);
+  });
+
+  it('includeInactive ignora tokens inválidos o caducados y devuelve solo activos', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const jwt = new JwtService({ secret: app.get(ConfigService).get<string>('JWT_SECRET') });
+    const expiredToken = jwt.sign(
+      { sub: admin.id, email: admin.email, role: 'admin' },
+      { expiresIn: '-10s' },
+    );
+    const wrongSecretToken = new JwtService({ secret: 'clave-incorrecta-solo-test' }).sign({
+      sub: admin.id,
+      email: admin.email,
+      role: 'admin',
+    });
+
+    for (const token of ['token-malformado', wrongSecretToken, expiredToken]) {
+      const res = await request(ctx.http)
+        .get('/api/v1/shop/products?includeInactive=true&limit=50')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.body.products.map((p: Product) => p.id)).toEqual([active.id]);
+      expect(res.body.total).toBe(1);
+    }
+  });
+
+  it('un token válido de una cuenta inactiva no obtiene privilegios', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    const inactive = await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const login = await request(ctx.http)
+      .post('/api/v1/auth/login')
+      .send({ email: admin.email, password })
+      .expect(200);
+    const auth = { Authorization: `Bearer ${login.body.accessToken}` };
+
+    await users.update(admin.id, { isActive: false });
+
+    // La guarda opcional lo trata como anónimo: no amplía el catálogo.
+    const list = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set(auth)
+      .expect(200);
+    expect(list.body.products.map((p: Product) => p.id)).toEqual([active.id]);
+    expect(list.body.total).toBe(1);
+
+    // Tampoco conserva privilegios en rutas protegidas.
+    await request(ctx.http)
+      .patch(`/api/v1/shop/products/${inactive.id}`)
+      .set(auth)
+      .send({ isActive: true })
+      .expect(401);
+    const saved = await ds.getRepository(Product).findOneByOrFail({ id: inactive.id });
+    expect(saved.isActive).toBe(false);
   });
 });
