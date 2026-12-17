@@ -18,24 +18,40 @@ import { ContactMessage } from '../../../models/contact-message.model';
 
       <div class="messages-layout">
         <div class="messages-list">
-          @for (msg of messages(); track msg.id) {
-            <div
-              class="message-item"
-              [class.message-item--unread]="!msg.isRead"
-              [class.message-item--selected]="selectedMessage()?.id === msg.id"
-              (click)="openMessage(msg)"
-            >
-              <div class="message-item__header">
-                <span class="message-item__name">{{ msg.name }}</span>
-                <span class="message-item__date">{{ msg.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
-              </div>
-              <div class="message-item__subject">{{ msg.subject }}</div>
-              @if (!msg.isRead) {
-                <span class="badge">Nuevo</span>
-              }
+          @if (loading()) {
+            <div class="state">Cargando mensajes…</div>
+          } @else if (error()) {
+            <div class="state state--error">
+              <p>{{ error() }}</p>
+              <button type="button" class="btn btn--retry" (click)="loadMessages()">Reintentar</button>
             </div>
-          } @empty {
-            <div class="empty">No hay mensajes</div>
+          } @else {
+            @for (msg of messages(); track msg.id) {
+              <div
+                class="message-item"
+                [class.message-item--unread]="!msg.isRead"
+                [class.message-item--selected]="selectedMessage()?.id === msg.id"
+                (click)="openMessage(msg)"
+              >
+                <div class="message-item__header">
+                  <span class="message-item__name">{{ msg.name }}</span>
+                  <span class="message-item__date">{{ msg.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+                </div>
+                <div class="message-item__subject">{{ msg.subject }}</div>
+                <div class="message-item__badges">
+                  @if (!msg.isRead) {
+                    <span class="badge badge--new">Nuevo</span>
+                  }
+                  @if (msg.repliedAt) {
+                    <span class="badge badge--replied">Respondido</span>
+                  } @else {
+                    <span class="badge badge--unanswered">Sin responder</span>
+                  }
+                </div>
+              </div>
+            } @empty {
+              <div class="empty">No hay mensajes</div>
+            }
           }
         </div>
 
@@ -53,6 +69,7 @@ import { ContactMessage } from '../../../models/contact-message.model';
             <div class="message-detail__meta">
               <span><strong>De:</strong> {{ msg.name }} ({{ msg.email }})</span>
               <span><strong>Fecha:</strong> {{ msg.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+              <span><strong>Respuesta:</strong> @if (msg.repliedAt) { {{ msg.repliedAt | date:'dd/MM/yyyy HH:mm' }} } @else { Sin responder }</span>
             </div>
             <div class="message-detail__body">{{ msg.message }}</div>
           </div>
@@ -78,7 +95,15 @@ import { ContactMessage } from '../../../models/contact-message.model';
     .message-item__name { font-weight: 700; font-size: 0.85rem; }
     .message-item__date { font-size: 0.75rem; color: var(--color-text-muted); }
     .message-item__subject { font-size: 0.8rem; color: var(--color-text-muted); }
-    .badge { display: inline-block; background: #e74c3c; color: white; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 8px; font-weight: 700; margin-top: 0.25rem; }
+    .message-item__badges { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.35rem; }
+    .badge { display: inline-block; font-size: 0.65rem; padding: 0.1rem 0.4rem; border-radius: 8px; font-weight: 700; }
+    .badge--new { background: #e74c3c; color: white; }
+    .badge--replied { background: #e6f7e6; color: #27ae60; }
+    .badge--unanswered { background: #fef9e7; color: #b9770e; }
+    .state { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; text-align: center; color: var(--color-text-muted); padding: 2rem 1rem; }
+    .state--error { color: #c0392b; }
+    .state--error p { margin: 0; }
+    .btn--retry { background: #e8f0fe; color: #1a73e8; font-weight: 600; }
     .empty { text-align: center; color: var(--color-text-muted); padding: 2rem !important; }
     .message-detail { background: white; border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); padding: 1.5rem; }
     .message-detail--empty { display: flex; align-items: center; justify-content: center; min-height: 200px; color: var(--color-text-muted); }
@@ -103,16 +128,38 @@ export class AdminMessagesComponent {
 
   readonly messages = signal<ContactMessage[]>([]);
   readonly selectedMessage = signal<ContactMessage | null>(null);
+  readonly loading = signal(false);
+  readonly error = signal<string | null>(null);
 
   constructor() {
     this.loadMessages();
   }
 
-  private loadMessages(): void {
+  loadMessages(): void {
+    this.loading.set(true);
+    this.error.set(null);
     this.api.get<ContactMessage[]>('contact').pipe(
-      catchError(() => of([])),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(data => this.messages.set(data));
+    ).subscribe({
+      next: data => {
+        this.messages.set(this.sortMessages(data));
+        this.loading.set(false);
+      },
+      error: () => {
+        this.error.set('No se pudieron cargar los mensajes');
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private sortMessages(list: ContactMessage[]): ContactMessage[] {
+    return [...list].sort((a, b) => {
+      const aReplied = a.repliedAt ? 1 : 0;
+      const bReplied = b.repliedAt ? 1 : 0;
+      if (aReplied !== bReplied) return aReplied - bReplied;
+      const dateDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      return dateDiff !== 0 ? dateDiff : b.id - a.id;
+    });
   }
 
   openMessage(msg: ContactMessage): void {

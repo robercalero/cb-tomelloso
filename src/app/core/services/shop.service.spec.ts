@@ -65,4 +65,25 @@ describe('ShopService', () => {
     expect(req.request.params.get('limit')).toBe('12');
     req.flush({ products: [], total: 0, pages: 0 });
   });
+
+  it('el listado admin solicita includeInactive=true y propaga errores', () => {
+    let failed = false;
+    service.getAdminProducts({ page: 2, limit: 20 }).subscribe({
+      error: () => (failed = true),
+    });
+    const req = http.expectOne(r => r.url === `${base}/shop/products`);
+    expect(req.request.params.get('includeInactive')).toBe('true');
+    expect(req.request.params.get('page')).toBe('2');
+    expect(req.request.params.get('limit')).toBe('20');
+    req.flush({}, { status: 500, statusText: 'Server Error' });
+    expect(failed).toBe(true);
+  });
+
+  it('reactiva un producto con PATCH isActive=true', () => {
+    service.reactivateProduct(7).subscribe();
+    const req = http.expectOne(`${base}/shop/products/7`);
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ isActive: true });
+    req.flush({});
+  });
 });

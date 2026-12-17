@@ -18,15 +18,18 @@ export class ProductsService {
     search?: string;
     page?: number;
     limit?: number;
+    includeInactive?: boolean;
   }): Promise<{ products: Product[]; total: number; pages: number }> {
-    const { categorySlug, featured, search } = options || {};
+    const { categorySlug, featured, search, includeInactive } = options || {};
     // page/limit saneados: sin tope un ?limit=1000000 cargaría la tabla.
     const page = Math.max(1, Math.floor(Number(options?.page) || 1));
     const limit = Math.min(50, Math.max(1, Math.floor(Number(options?.limit) || 12)));
 
     const qb = this.productRepo.createQueryBuilder('p')
-      .leftJoinAndSelect('p.category', 'cat')
-      .where('p.isActive = :active', { active: true });
+      .leftJoinAndSelect('p.category', 'cat');
+    if (!includeInactive) {
+      qb.where('p.isActive = :active', { active: true });
+    }
 
     if (categorySlug) {
       qb.andWhere('cat.slug = :slug', { slug: categorySlug });

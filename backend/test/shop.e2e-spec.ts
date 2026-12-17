@@ -641,4 +641,81 @@ describe('Tienda: carrito, pedidos, stock y Stripe (e2e)', () => {
     await request(ctx.http).delete(`/api/v1/shop/products/${p1.body.id}`).set(auth).expect(200);
     await request(ctx.http).get('/api/v1/shop/products/bufanda-oficial').expect(404);
   });
+
+  it('includeInactive solo amplía el catálogo para admin/editor y permite reactivar', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    const inactive = await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    async function tokenFor(role: 'admin' | 'editor' | 'socio' | 'visitante') {
+      const user = await users.create({
+        email: uniqueEmail(role),
+        password,
+        name: `Usuario ${role}`,
+        role,
+        isActive: true,
+      });
+      const login = await request(ctx.http)
+        .post('/api/v1/auth/login')
+        .send({ email: user.email, password })
+        .expect(200);
+      return login.body.accessToken as string;
+    }
+
+    const sortedIds = (body: { products: Product[] }) =>
+      body.products.map((p) => p.id).sort((a, b) => a - b);
+    const activeIds = [active.id];
+
+    // Sin token, visitante y socio: includeInactive no altera el catálogo público.
+    const publicRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .expect(200);
+    expect(sortedIds(publicRes.body)).toEqual(activeIds);
+
+    const visitorToken = await tokenFor('visitante');
+    const visitorRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${visitorToken}`)
+      .expect(200);
+    expect(sortedIds(visitorRes.body)).toEqual(activeIds);
+
+    const socioToken = await tokenFor('socio');
+    const socioRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${socioToken}`)
+      .expect(200);
+    expect(sortedIds(socioRes.body)).toEqual(activeIds);
+
+    // Admin y editor ven activos e inactivos.
+    const bothIds = [active.id, inactive.id].sort((a, b) => a - b);
+    const editorToken = await tokenFor('editor');
+    const editorRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${editorToken}`)
+      .expect(200);
+    expect(sortedIds(editorRes.body)).toEqual(bothIds);
+
+    const adminToken = await tokenFor('admin');
+    const adminRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(sortedIds(adminRes.body)).toEqual(bothIds);
+
+    // Sin includeInactive, el admin también recibe solo activos.
+    const adminPublic = await request(ctx.http)
+      .get('/api/v1/shop/products?limit=50')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(sortedIds(adminPublic.body)).toEqual(activeIds);
+
+    // Reactivación con el PATCH existente (admin/editor) y vuelta al catálogo público.
+    const reactivated = await request(ctx.http)
+      .patch(`/api/v1/shop/products/${inactive.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: true })
+      .expect(200);
+    expect(reactivated.body.isActive).toBe(true);
+    const after = await request(ctx.http).get('/api/v1/shop/products?limit=50').expect(200);
+    expect(sortedIds(after.body)).toEqual(bothIds);
+  });
 });

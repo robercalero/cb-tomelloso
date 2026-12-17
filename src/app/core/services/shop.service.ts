@@ -57,6 +57,22 @@ export class ShopService {
       .pipe(catchError(() => of({ products: [], total: 0, pages: 0 })));
   }
 
+  /** Listado de administración: incluye inactivos y propaga errores a la vista. */
+  getAdminProducts(filters: {
+    page?: number;
+    limit?: number;
+  } = {}): Observable<{ products: Product[]; total: number; pages: number }> {
+    const params: Record<string, string | number | undefined> = { includeInactive: 'true' };
+    if (filters.page) params['page'] = filters.page;
+    if (filters.limit) params['limit'] = filters.limit;
+    return this.api.get<{ products: Product[]; total: number; pages: number }>('shop/products', params);
+  }
+
+  /** Reactiva un producto mediante el PATCH administrativo existente. */
+  reactivateProduct(id: number): Observable<Product> {
+    return this.api.patch<Product>(`shop/products/${id}`, { isActive: true });
+  }
+
   getProductBySlug(slug: string): Observable<Product | null> {
     return this.api.get<Product>(`shop/products/${slug}`).pipe(
       catchError(() => of(null))

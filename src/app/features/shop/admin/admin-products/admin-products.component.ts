@@ -2,8 +2,6 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal, DestroyRe
 import { RouterLink } from '@angular/router';
 import { CurrencyPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
 import { ShopService } from '../../../../core/services/shop.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { Product } from '../../../../models/shop.model';
@@ -27,59 +25,100 @@ const PAGE_LIMIT = 20;
           <a routerLink="/admin/tienda/nuevo" class="btn-add">+ Nuevo producto</a>
         </div>
 
-        <table class="admin-table">
-          <thead>
-            <tr>
-              <th>Producto</th>
-              <th>Categor&iacute;a</th>
-              <th>Precio</th>
-              <th>Stock</th>
-              <th>Destacado</th>
-              <th>Activo</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (product of products(); track product.id) {
-              <tr>
-                <td>
-                  <div class="product-cell">
-                    @if (product.images?.[0]) {
-                      <img [src]="product.images![0]" [alt]="product.name" class="product-thumb" width="40" height="40" loading="lazy" />
-                    }
-                    <div>
-                      <span class="product-name">{{ product.name }}</span>
-                      <span class="product-slug">{{ product.slug }}</span>
-                    </div>
-                  </div>
-                </td>
-                <td>{{ product.category?.name || '-' }}</td>
-                <td>{{ product.price | currency:'EUR':'symbol':'1.2-2':'es' }}</td>
-                <td>
-                  @if (product.stock > 0 && product.stock < 5) {
-                    <span class="stock-low">¡Solo {{ product.stock }}!</span>
-                  } @else if (product.stock === 0) {
-                    <span class="stock-none">Sin stock</span>
-                  } @else {
-                    {{ product.stock }}
-                  }
-                </td>
-                <td>{{ product.isFeatured ? 'S&iacute;' : 'No' }}</td>
-                <td>{{ product.isActive ? 'S&iacute;' : 'No' }}</td>
-                <td>
-                  <a [routerLink]="['/admin/tienda', product.slug]" class="btn-edit">Editar</a>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-
-        @if (hasMore()) {
-          <div class="load-more">
-            <button type="button" class="btn-load" [disabled]="loading()" (click)="loadMore()">
-              {{ loading() ? 'Cargando…' : 'Cargar más' }}
-            </button>
+        @if (initialLoading()) {
+          <div class="state">Cargando productos…</div>
+        } @else if (initialError()) {
+          <div class="state state--error">
+            <p>{{ error() }}</p>
+            <button type="button" class="btn-retry" (click)="retry()">Reintentar</button>
           </div>
+        } @else {
+          @if (error()) {
+            <div class="inline-error">
+              <span>{{ error() }}</span>
+              <button type="button" class="btn-retry" (click)="retry()">Reintentar</button>
+            </div>
+          }
+          @if (actionError()) {
+            <div class="inline-error">{{ actionError() }}</div>
+          }
+
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Categor&iacute;a</th>
+                <th>Precio</th>
+                <th>Stock</th>
+                <th>Destacado</th>
+                <th>Activo</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (product of products(); track product.id) {
+                <tr [class.row--inactive]="!product.isActive">
+                  <td>
+                    <div class="product-cell">
+                      @if (product.images?.[0]) {
+                        <img [src]="product.images![0]" [alt]="product.name" class="product-thumb" width="40" height="40" loading="lazy" />
+                      }
+                      <div>
+                        <span class="product-name">{{ product.name }}</span>
+                        <span class="product-slug">{{ product.slug }}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>{{ product.category?.name || '-' }}</td>
+                  <td>{{ product.price | currency:'EUR':'symbol':'1.2-2':'es' }}</td>
+                  <td>
+                    @if (product.stock > 0 && product.stock < 5) {
+                      <span class="stock-low">¡Solo {{ product.stock }}!</span>
+                    } @else if (product.stock === 0) {
+                      <span class="stock-none">Sin stock</span>
+                    } @else {
+                      {{ product.stock }}
+                    }
+                  </td>
+                  <td>{{ product.isFeatured ? 'S&iacute;' : 'No' }}</td>
+                  <td>
+                    @if (product.isActive) {
+                      <span class="badge badge--active">Activo</span>
+                    } @else {
+                      <span class="badge badge--inactive">Inactivo</span>
+                    }
+                  </td>
+                  <td>
+                    <div class="actions">
+                      <a [routerLink]="['/admin/tienda', product.slug]" class="btn-edit">Editar</a>
+                      @if (!product.isActive) {
+                        <button
+                          type="button"
+                          class="btn-reactivate"
+                          [disabled]="reactivatingId() === product.id"
+                          (click)="reactivate(product)"
+                        >
+                          {{ reactivatingId() === product.id ? 'Reactivando…' : 'Reactivar' }}
+                        </button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="7" class="empty">No hay productos</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+
+          @if (hasMore() && !error()) {
+            <div class="load-more">
+              <button type="button" class="btn-load" [disabled]="loading()" (click)="loadMore()">
+                {{ loading() ? 'Cargando…' : 'Cargar más' }}
+              </button>
+            </div>
+          }
         }
       </div>
     }
@@ -117,6 +156,30 @@ const PAGE_LIMIT = 20;
       padding: 0.35rem 0.75rem; background: var(--color-secondary);
       color: white; text-decoration: none; border-radius: 4px; font-size: 0.8rem;
     }
+    .actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+    .row--inactive { background: #fafafa; opacity: 0.72; }
+    .badge { font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.45rem; border-radius: 4px; }
+    .badge--active { background: #e6f7e6; color: #27ae60; }
+    .badge--inactive { background: #fde8e8; color: #c0392b; }
+    .btn-reactivate {
+      padding: 0.35rem 0.75rem; background: #e8f0fe; color: #1a73e8;
+      border: none; border-radius: 4px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-reactivate:disabled { opacity: 0.5; cursor: not-allowed; }
+    .state {
+      display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+      text-align: center; color: var(--color-text-muted); padding: 2.5rem 1rem;
+      background: white; border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+    }
+    .state--error { color: #c0392b; }
+    .state p { margin: 0; }
+    .inline-error {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+      background: #fde8e8; color: #c0392b; padding: 0.75rem 1rem;
+      border-radius: 6px; margin-bottom: 1rem; font-size: 0.85rem;
+    }
+    .btn-retry { background: #e8f0fe; color: #1a73e8; border: none; border-radius: 6px; padding: 0.35rem 0.75rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .empty { text-align: center; color: var(--color-text-muted); padding: 2rem 1rem; }
     .admin-access-denied {
       text-align: center; padding: 4rem 2rem; color: var(--color-text-muted);
     }
@@ -139,6 +202,12 @@ export class AdminProductsComponent {
   readonly products = signal<Product[]>([]);
   readonly totalPages = signal(1);
   readonly loading = signal(false);
+  readonly loaded = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly reactivatingId = signal<number | null>(null);
+  readonly actionError = signal<string | null>(null);
+  readonly initialLoading = computed(() => this.loading() && !this.loaded());
+  readonly initialError = computed(() => !this.loading() && !this.loaded() && this.error() !== null);
   readonly hasMore = computed(() => this.page() < this.totalPages());
 
   constructor() {
@@ -147,23 +216,56 @@ export class AdminProductsComponent {
 
   protected loadMore(): void {
     if (this.loading() || !this.hasMore()) return;
-    this.page.update(p => p + 1);
-    this.loadProducts(true);
+    this.loadProducts(true, this.page() + 1);
   }
 
-  private loadProducts(append = false): void {
-    this.loading.set(true);
-    this.shopService.getProducts({ page: this.page(), limit: PAGE_LIMIT }).pipe(
-      catchError(() => of({ products: [] as Product[], total: 0, pages: 1 })),
+  protected retry(): void {
+    const append =
+      this.loaded() && this.products().length > 0 && this.page() < this.totalPages();
+    this.loadProducts(append, append ? this.page() + 1 : 1);
+  }
+
+  protected reactivate(product: Product): void {
+    if (this.reactivatingId() !== null) return;
+    this.reactivatingId.set(product.id);
+    this.actionError.set(null);
+    this.shopService.reactivateProduct(product.id).pipe(
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(res => {
-      this.totalPages.set(Math.max(1, res.pages || 1));
-      if (append) {
-        this.products.update(p => [...p, ...res.products]);
-      } else {
-        this.products.set(res.products);
-      }
-      this.loading.set(false);
+    ).subscribe({
+      next: updated => {
+        this.products.update(list =>
+          list.map(p => (p.id === product.id ? { ...p, ...updated, isActive: true } : p)),
+        );
+        this.reactivatingId.set(null);
+      },
+      error: () => {
+        this.actionError.set('No se pudo reactivar el producto');
+        this.reactivatingId.set(null);
+      },
+    });
+  }
+
+  private loadProducts(append = false, targetPage = this.page()): void {
+    this.loading.set(true);
+    this.error.set(null);
+    this.shopService.getAdminProducts({ page: targetPage, limit: PAGE_LIMIT }).pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: res => {
+        this.page.set(targetPage);
+        this.totalPages.set(Math.max(1, res.pages || 1));
+        if (append) {
+          this.products.update(p => [...p, ...res.products]);
+        } else {
+          this.products.set(res.products);
+        }
+        this.loaded.set(true);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.error.set('No se pudieron cargar los productos');
+        this.loading.set(false);
+      },
     });
   }
 }
