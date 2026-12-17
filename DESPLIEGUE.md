@@ -657,3 +657,63 @@ Verificación en producción con navegador y peticiones SSR:
 - Backend en `02615c3`; frontend en `22e57cb`; `master` en `02615c3`.
 - Auto-Deploy `Off` en ambos servicios; sin rollback.
 - Pendientes: registrar la migración 006 en `schema_migrations` (requiere escritura en Aiven), subir `valbrokers.png` y `ayuntamiento.png` (400×400 px, PNG transparente, <100 KB) a `src/assets/sponsors/`, decidir si se conserva la cuenta `Admin 2` y ejecutar el Bloque I cuando el usuario lo autorice.
+
+---
+
+## 16. Credenciales de Aiven, migraciones futuras y cuentas admin (2026-12-17)
+
+### 16.1 Migraciones futuras contra Aiven
+
+Los scripts de `database/` cargan `backend/.env` y después `backend/.env.aiven` (con `override: true`). Para ejecutar migraciones contra Aiven se prepara un entorno temporal **ignorado por git**:
+
+1. Crear `backend/.env.aiven` con las variables de conexión de Aiven (`DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`), usando la **contraseña vigente**, más `DB_SSL=REQUIRED` y `DB_SSL_CA` apuntando a la CA.
+2. Usar la CA de Aiven desde `C:\Backups\cbtomelloso\aiven-ca.pem` (copia fuera del repositorio). Puede referenciarse por ruta absoluta en `DB_SSL_CA` o copiarse temporalmente a `backend/certs/aiven-ca.pem` (también ignorado por git). No versionar ninguna de las dos.
+3. Desde `backend/`, revisar primero el estado y el plan:
+   ```powershell
+   npm run db:status
+   npm run db:dry-run
+   ```
+4. Aplicar solo después de revisar el resultado del `--dry-run` y con copia de seguridad previa:
+   ```powershell
+   npm run db:migrate
+   ```
+5. Verificar de nuevo con `npm run db:status`.
+6. **Al terminar, borrar** `backend/.env.aiven` y cualquier copia local de la CA en `backend/certs/`. La copia de respaldo de la CA en `C:\Backups\cbtomelloso\aiven-ca.pem` se conserva fuera del repositorio.
+
+No guardar valores reales en este documento ni en commits. `backend/.env.aiven` y `backend/certs/` ya están en `.gitignore`.
+
+### 16.2 Renovación de la CA de Aiven
+
+Si Aiven renueva o rota su CA, las conexiones con `DB_SSL=REQUIRED` y `DB_SSL_CA` fallarán al validar el certificado. En ese caso:
+
+- Descargar la nueva CA desde el panel de Aiven y actualizar la copia de respaldo en `C:\Backups\cbtomelloso\aiven-ca.pem`.
+- Actualizar la variable de entorno `DB_SSL_CA` en el servicio backend de Render con el PEM nuevo (manteniendo `DB_SSL=REQUIRED`).
+- Aplicar el cambio con un **Manual Deploy** del backend (Auto-Deploy permanece en `Off`) y comprobar `GET /api/v1/health`.
+- Sustituir también la CA local temporal antes de la siguiente migración.
+
+### 16.3 Desactivación de la cuenta admin id 1 (2026-12-17)
+
+Antes de tocar Aiven se hizo una copia de la tabla `users` en `C:\Backups\cbtomelloso\users_aiven_20261217_115608.sql` (fuera del repositorio) y se comprobó que la cuenta id 2 era administradora activa y que no había referencias externas a los usuarios.
+
+La desactivación se hizo con una única sentencia parametrizada dentro de una transacción, después de verificar que la cuenta id 2 seguía siendo `admin` activa y antes del `COMMIT`:
+
+```sql
+UPDATE users SET is_active = 0, refresh_token = NULL WHERE id = 1;
+```
+
+Resultado: 1 fila afectada. La cuenta id 2 no se modificó. El login, la validación del JWT y la renovación del token rechazan a los usuarios con `is_active = 0`, por lo que la cuenta id 1 dejó de poder iniciar sesión y los tokens previos quedaron invalidados.
+
+### 16.4 Reactivación de la cuenta admin id 1
+
+Sentencia inversa, solo con autorización expresa y tras revisar qué cuentas admin existen:
+
+```sql
+UPDATE users SET is_active = 1 WHERE id = 1;
+```
+
+Notas:
+
+- Ejecutarla de forma parametrizada y en transacción, verificando `id = 1` y que la cuenta id 2 sigue intacta antes del `COMMIT`.
+- No hace falta tocar `refresh_token` (permanece en `NULL`): la cuenta tendrá que iniciar sesión de nuevo.
+- No rotar los secretos JWT para esta operación.
+- No usar el panel para borrar cuentas como sustituto de esta sentencia: el borrado de usuarios es lógico y no protege contra dejar el sistema sin administradores.
