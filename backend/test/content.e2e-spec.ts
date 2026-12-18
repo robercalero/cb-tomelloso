@@ -241,6 +241,51 @@ describe('Contenido público, validación y errores (e2e)', () => {
         .expect(400);
     });
 
+    it('GET /contact devuelve exactamente los mensajes activos', async () => {
+      const { token: adminToken } = await tokenFor('admin');
+      const repo = ds.getRepository(ContactMessage);
+
+      const activeA = await repo.save(
+        repo.create({
+          name: 'Activa A',
+          email: 'activa.a@test.local',
+          subject: 'general',
+          message: 'Mensaje activo A',
+          isRead: false,
+          isActive: true,
+        }),
+      );
+      const inactive = await repo.save(
+        repo.create({
+          name: 'Inactiva',
+          email: 'inactiva@test.local',
+          subject: 'general',
+          message: 'Mensaje inactivo',
+          isRead: false,
+          isActive: false,
+        }),
+      );
+      const activeB = await repo.save(
+        repo.create({
+          name: 'Activa B',
+          email: 'activa.b@test.local',
+          subject: 'general',
+          message: 'Mensaje activo B',
+          isRead: false,
+          isActive: true,
+        }),
+      );
+
+      const res = await request(ctx.http)
+        .get('/api/v1/contact')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+
+      const ids = res.body.map((m: ContactMessage) => m.id).sort((a: number, b: number) => a - b);
+      expect(ids).toEqual([activeA.id, activeB.id].sort((a, b) => a - b));
+      expect(ids).not.toContain(inactive.id);
+    });
+
     it('el listado de mensajes está restringido a admin y el borrado es lógico', async () => {
       const { token: adminToken } = await tokenFor('admin');
       const { token: visitorToken } = await tokenFor('visitante');

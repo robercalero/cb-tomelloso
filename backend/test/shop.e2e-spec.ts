@@ -1,5 +1,7 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { Product } from '../src/shop/products/entities/product.entity';
 import { ProductCategory } from '../src/shop/product-categories/entities/product-category.entity';
@@ -640,5 +642,278 @@ describe('Tienda: carrito, pedidos, stock y Stripe (e2e)', () => {
 
     await request(ctx.http).delete(`/api/v1/shop/products/${p1.body.id}`).set(auth).expect(200);
     await request(ctx.http).get('/api/v1/shop/products/bufanda-oficial').expect(404);
+  });
+
+  it('includeInactive solo amplía el catálogo para admin/editor y permite reactivar', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    const inactive = await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    async function tokenFor(role: 'admin' | 'editor' | 'socio' | 'visitante') {
+      const user = await users.create({
+        email: uniqueEmail(role),
+        password,
+        name: `Usuario ${role}`,
+        role,
+        isActive: true,
+      });
+      const login = await request(ctx.http)
+        .post('/api/v1/auth/login')
+        .send({ email: user.email, password })
+        .expect(200);
+      return login.body.accessToken as string;
+    }
+
+    const sortedIds = (body: { products: Product[] }) =>
+      body.products.map((p) => p.id).sort((a, b) => a - b);
+    const activeIds = [active.id];
+
+    // Sin token, visitante y socio: includeInactive no altera el catálogo público.
+    const publicRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .expect(200);
+    expect(sortedIds(publicRes.body)).toEqual(activeIds);
+
+    const visitorToken = await tokenFor('visitante');
+    const visitorRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${visitorToken}`)
+      .expect(200);
+    expect(sortedIds(visitorRes.body)).toEqual(activeIds);
+
+    const socioToken = await tokenFor('socio');
+    const socioRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${socioToken}`)
+      .expect(200);
+    expect(sortedIds(socioRes.body)).toEqual(activeIds);
+
+    // Admin y editor ven activos e inactivos.
+    const bothIds = [active.id, inactive.id].sort((a, b) => a - b);
+    const editorToken = await tokenFor('editor');
+    const editorRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${editorToken}`)
+      .expect(200);
+    expect(sortedIds(editorRes.body)).toEqual(bothIds);
+
+    const adminToken = await tokenFor('admin');
+    const adminRes = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(sortedIds(adminRes.body)).toEqual(bothIds);
+
+    // Sin includeInactive, el admin también recibe solo activos.
+    const adminPublic = await request(ctx.http)
+      .get('/api/v1/shop/products?limit=50')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(sortedIds(adminPublic.body)).toEqual(activeIds);
+
+    // Reactivación con el PATCH existente (admin/editor) y vuelta al catálogo público.
+    const reactivated = await request(ctx.http)
+      .patch(`/api/v1/shop/products/${inactive.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: true })
+      .expect(200);
+    expect(reactivated.body.isActive).toBe(true);
+    const after = await request(ctx.http).get('/api/v1/shop/products?limit=50').expect(200);
+    expect(sortedIds(after.body)).toEqual(bothIds);
+  });
+
+  it('includeInactive ignora tokens inválidos o caducados y devuelve solo activos', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const jwt = new JwtService({ secret: app.get(ConfigService).get<string>('JWT_SECRET') });
+    const expiredToken = jwt.sign(
+      { sub: admin.id, email: admin.email, role: 'admin' },
+      { expiresIn: '-10s' },
+    );
+    const wrongSecretToken = new JwtService({ secret: 'clave-incorrecta-solo-test' }).sign({
+      sub: admin.id,
+      email: admin.email,
+      role: 'admin',
+    });
+
+    for (const token of ['token-malformado', wrongSecretToken, expiredToken]) {
+      const res = await request(ctx.http)
+        .get('/api/v1/shop/products?includeInactive=true&limit=50')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.body.products.map((p: Product) => p.id)).toEqual([active.id]);
+      expect(res.body.total).toBe(1);
+    }
+  });
+
+  it('un token válido de una cuenta inactiva no obtiene privilegios', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    const inactive = await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const login = await request(ctx.http)
+      .post('/api/v1/auth/login')
+      .send({ email: admin.email, password })
+      .expect(200);
+    const auth = { Authorization: `Bearer ${login.body.accessToken}` };
+
+    await users.update(admin.id, { isActive: false });
+
+    // La guarda opcional lo trata como anónimo: no amplía el catálogo.
+    const list = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set(auth)
+      .expect(200);
+    expect(list.body.products.map((p: Product) => p.id)).toEqual([active.id]);
+    expect(list.body.total).toBe(1);
+
+    // Tampoco conserva privilegios en rutas protegidas.
+    await request(ctx.http)
+      .patch(`/api/v1/shop/products/${inactive.id}`)
+      .set(auth)
+      .send({ isActive: true })
+      .expect(401);
+    const saved = await ds.getRepository(Product).findOneByOrFail({ id: inactive.id });
+    expect(saved.isActive).toBe(false);
+  });
+
+  it('añade Vary siempre y Cache-Control privado solo al incluir inactivos', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const login = await request(ctx.http)
+      .post('/api/v1/auth/login')
+      .send({ email: admin.email, password })
+      .expect(200);
+    const adminAuth = { Authorization: `Bearer ${login.body.accessToken}` };
+
+    const adminInactive = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(adminInactive.body.products).toHaveLength(2);
+    expect(adminInactive.headers.vary).toBe('Authorization');
+    expect(adminInactive.headers['cache-control']).toBe('private, no-store');
+
+    const publicInactive = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .expect(200);
+    expect(publicInactive.body.products.map((p: Product) => p.id)).toEqual([active.id]);
+    expect(publicInactive.headers.vary).toBe('Authorization');
+    expect(publicInactive.headers['cache-control']).toBeUndefined();
+
+    const adminPublic = await request(ctx.http)
+      .get('/api/v1/shop/products?limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(adminPublic.headers.vary).toBe('Authorization');
+    expect(adminPublic.headers['cache-control']).toBeUndefined();
+  });
+
+  it('includeInactive mantiene los filtros category y search', async () => {
+    const categoryRepo = ds.getRepository(ProductCategory);
+    const productRepo = ds.getRepository(Product);
+    const ropa = await categoryRepo.save(
+      categoryRepo.create({ name: 'Ropa filtro', slug: 'ropa-filtro', isActive: true }),
+    );
+    const calzado = await categoryRepo.save(
+      categoryRepo.create({ name: 'Calzado filtro', slug: 'calzado-filtro', isActive: true }),
+    );
+    const makeProduct = (data: Partial<Product>) =>
+      productRepo.save(
+        productRepo.create({
+          categoryId: ropa.id,
+          name: 'Producto',
+          slug: 'producto',
+          price: 10,
+          stock: 3,
+          isActive: true,
+          ...data,
+        }),
+      );
+
+    const camisetaActiva = await makeProduct({
+      name: 'Camiseta activa',
+      slug: 'camiseta-filtro-activa',
+      isActive: true,
+    });
+    const camisetaInactiva = await makeProduct({
+      name: 'Camiseta inactiva',
+      slug: 'camiseta-filtro-inactiva',
+      isActive: false,
+    });
+    const pantalonInactivo = await makeProduct({
+      name: 'Pantalón inactivo',
+      slug: 'pantalon-filtro-inactivo',
+      isActive: false,
+    });
+    const camisetaCalzado = await makeProduct({
+      categoryId: calzado.id,
+      name: 'Camiseta de calzado',
+      slug: 'camiseta-filtro-calzado',
+      isActive: true,
+    });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const login = await request(ctx.http)
+      .post('/api/v1/auth/login')
+      .send({ email: admin.email, password })
+      .expect(200);
+    const adminAuth = { Authorization: `Bearer ${login.body.accessToken}` };
+    const sortedIds = (body: { products: Product[] }) =>
+      body.products.map((p) => p.id).sort((a, b) => a - b);
+
+    const byCategory = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&category=ropa-filtro&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(sortedIds(byCategory.body)).toEqual(
+      [camisetaActiva.id, camisetaInactiva.id, pantalonInactivo.id].sort((a, b) => a - b),
+    );
+    expect(byCategory.body.total).toBe(3);
+
+    const bySearch = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&search=camiseta&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(sortedIds(bySearch.body)).toEqual(
+      [camisetaActiva.id, camisetaInactiva.id, camisetaCalzado.id].sort((a, b) => a - b),
+    );
+    expect(bySearch.body.total).toBe(3);
+
+    const byCategoryAndSearch = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&category=ropa-filtro&search=camiseta&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(sortedIds(byCategoryAndSearch.body)).toEqual(
+      [camisetaActiva.id, camisetaInactiva.id].sort((a, b) => a - b),
+    );
+    expect(byCategoryAndSearch.body.total).toBe(2);
   });
 });

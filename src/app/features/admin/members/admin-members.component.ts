@@ -82,33 +82,46 @@ interface Member {
             </tr>
           </thead>
           <tbody>
-            @for (member of members(); track member.id) {
-              <tr [class.row--inactive]="!member.isActive">
-                <td>{{ member.memberNumber ?? '—' }}</td>
-                <td>{{ member.name }}</td>
-                <td>{{ member.email }}</td>
-                <td>{{ member.memberType }}</td>
-                <td>{{ member.joinedAt | date:'dd/MM/yyyy' }}</td>
-                <td>
-                  @if (member.isActive) {
-                    <span class="badge badge--active">Activo</span>
-                  } @else {
-                    <span class="badge badge--inactive">Inactivo</span>
-                  }
-                </td>
-                <td>
-                  <div class="actions">
-                    <button class="btn btn--sm btn--edit" (click)="startEdit(member)">Editar</button>
-                    @if (member.isActive) {
-                      <button class="btn btn--sm btn--delete" (click)="deactivate(member)">Desactivar</button>
-                    }
-                  </div>
-                </td>
-              </tr>
-            } @empty {
+            @if (loading()) {
               <tr>
-                <td colspan="7" class="empty">No hay socios registrados</td>
+                <td colspan="7" class="state">Cargando socios…</td>
               </tr>
+            } @else if (error()) {
+              <tr>
+                <td colspan="7" class="state state--error">
+                  <span>{{ error() }}</span>
+                  <button type="button" class="btn btn--retry" (click)="loadMembers()">Reintentar</button>
+                </td>
+              </tr>
+            } @else {
+              @for (member of members(); track member.id) {
+                <tr [class.row--inactive]="!member.isActive">
+                  <td>{{ member.memberNumber ?? '—' }}</td>
+                  <td>{{ member.name }}</td>
+                  <td>{{ member.email }}</td>
+                  <td>{{ member.memberType }}</td>
+                  <td>{{ member.joinedAt | date:'dd/MM/yyyy' }}</td>
+                  <td>
+                    @if (member.isActive) {
+                      <span class="badge badge--active">Activo</span>
+                    } @else {
+                      <span class="badge badge--inactive">Inactivo</span>
+                    }
+                  </td>
+                  <td>
+                    <div class="actions">
+                      <button class="btn btn--sm btn--edit" (click)="startEdit(member)">Editar</button>
+                      @if (member.isActive) {
+                        <button class="btn btn--sm btn--delete" (click)="deactivate(member)">Desactivar</button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="7" class="empty">No hay socios registrados</td>
+                </tr>
+              }
             }
           </tbody>
         </table>
@@ -126,11 +139,15 @@ interface Member {
     .table tbody tr:hover { background: #f8f9fa; }
     .row--inactive { opacity: 0.5; }
     .empty { text-align: center; color: var(--color-text-muted); padding: 2rem !important; }
+    .state { text-align: center; color: var(--color-text-muted); padding: 2rem 1rem !important; }
+    .state--error { color: #c0392b; }
+    .state--error .btn { margin-left: 0.5rem; }
     .actions { display: flex; gap: 0.25rem; }
     .btn { border: none; cursor: pointer; padding: 0.35rem 0.6rem; border-radius: 6px; font-size: 0.8rem; text-decoration: none; display: inline-flex; align-items: center; font-weight: 600; }
     .btn--sm { padding: 0.25rem 0.5rem; font-size: 0.85rem; }
     .btn--edit { background: #e8f0fe; color: #1a73e8; }
     .btn--delete { background: #fde8e8; color: #c0392b; }
+    .btn--retry { background: #e8f0fe; color: #1a73e8; }
     .btn--save { background: var(--color-primary); color: white; }
     .btn--cancel { background: #eee; color: var(--color-text); }
     .badge { font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.4rem; border-radius: 4px; }
@@ -167,6 +184,8 @@ export class AdminMembersComponent {
   readonly members = signal<Member[]>([]);
   readonly editingMember = signal<Member | null>(null);
   readonly savingEdit = signal(false);
+  readonly loading = signal(false);
+  readonly error = signal<string | null>(null);
 
   editForm = { name: '', email: '', phone: '', memberType: 'adulto', isActive: true };
 
@@ -174,11 +193,21 @@ export class AdminMembersComponent {
     this.loadMembers();
   }
 
-  private loadMembers(): void {
+  loadMembers(): void {
+    this.loading.set(true);
+    this.error.set(null);
     this.api.get<Member[]>('members').pipe(
-      catchError(() => of([])),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(data => this.members.set(data));
+    ).subscribe({
+      next: data => {
+        this.members.set(data);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.error.set('No se pudieron cargar los socios');
+        this.loading.set(false);
+      },
+    });
   }
 
   startEdit(member: Member): void {

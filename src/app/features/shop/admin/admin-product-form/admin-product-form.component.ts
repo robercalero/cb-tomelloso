@@ -245,6 +245,7 @@ export class AdminProductFormComponent implements OnInit {
 
   private productSlug: string | null = null;
   private productId: number | null = null;
+  private navigationProduct: Product | null = null;
 
   formData = {
     name: '',
@@ -289,6 +290,9 @@ export class AdminProductFormComponent implements OnInit {
 
   constructor() {
     this.title.setTitle(`Admin productos — ${environment.titleSuffix}`);
+    const stateProduct = this.router.getCurrentNavigation()?.extras.state?.['product'] as Product | undefined;
+    const historyProduct = typeof history !== 'undefined' ? (history.state?.['product'] as Product | undefined) : undefined;
+    this.navigationProduct = stateProduct ?? historyProduct ?? null;
   }
 
   ngOnInit(): void {
@@ -303,30 +307,39 @@ export class AdminProductFormComponent implements OnInit {
 
   private loadProduct(): void {
     if (!this.productSlug) return;
+    const cached = this.navigationProduct;
+    if (cached && cached.slug === this.productSlug) {
+      this.applyProduct(cached);
+      return;
+    }
     this.loading.set(true);
     this.api.get<Product>(`shop/products/${this.productSlug}`).pipe(
       catchError(() => of(null)),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(p => {
       if (!p) { this.loading.set(false); this.error.set('Producto no encontrado'); return; }
-      this.productId = p.id;
-      this.formData.name = p.name;
-      this.formData.slug = p.slug;
-      this.formData.description = p.description ?? '';
-      this.formData.categoryId = p.categoryId;
-      this.formData.price = p.price;
-      this.formData.comparePrice = p.comparePrice ?? null;
-      this.formData.stock = p.stock;
-      this.formData.sku = p.sku ?? '';
-      this.formData.season = p.season ?? '';
-      this.formData.imagesInput = (p.images ?? []).join(', ');
-      this.formData.sizes = [...(p.sizes ?? [])];
-      this.formData.colors = [...(p.colors ?? []).map(c => ({ ...c }))];
-      this.formData.tagsInput = (p.tags ?? []).join(', ');
-      this.formData.isActive = p.isActive;
-      this.formData.isFeatured = p.isFeatured;
-      this.loading.set(false);
+      this.applyProduct(p);
     });
+  }
+
+  private applyProduct(p: Product): void {
+    this.productId = p.id;
+    this.formData.name = p.name;
+    this.formData.slug = p.slug;
+    this.formData.description = p.description ?? '';
+    this.formData.categoryId = p.categoryId;
+    this.formData.price = p.price;
+    this.formData.comparePrice = p.comparePrice ?? null;
+    this.formData.stock = p.stock;
+    this.formData.sku = p.sku ?? '';
+    this.formData.season = p.season ?? '';
+    this.formData.imagesInput = (p.images ?? []).join(', ');
+    this.formData.sizes = [...(p.sizes ?? [])];
+    this.formData.colors = [...(p.colors ?? []).map(c => ({ ...c }))];
+    this.formData.tagsInput = (p.tags ?? []).join(', ');
+    this.formData.isActive = p.isActive;
+    this.formData.isFeatured = p.isFeatured;
+    this.loading.set(false);
   }
 
   private loadCategories(): void {
