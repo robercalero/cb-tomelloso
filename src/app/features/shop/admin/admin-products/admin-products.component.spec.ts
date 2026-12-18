@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { registerLocaleData } from '@angular/common';
 import localeEs from '@angular/common/locales/es';
 import { signal } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { provideRouter, RouterLink } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { AdminProductsComponent } from './admin-products.component';
 import { ShopService } from '../../../../core/services/shop.service';
@@ -128,6 +129,22 @@ describe('AdminProductsComponent', () => {
 
     expect(el.textContent).toContain('Recuperada');
     expect(el.textContent).not.toContain('No se pudieron cargar los productos');
+  });
+
+  it('pasa el producto cargado en el estado de navegación al editar', () => {
+    const inactive = makeProduct({
+      id: 9,
+      name: 'Sudadera antigua',
+      slug: 'sudadera-antigua',
+      isActive: false,
+    });
+    const { fixture } = setup(of({ products: [inactive], total: 1, pages: 1 }));
+    fixture.detectChanges();
+
+    const editDebug = fixture.debugElement.query(By.css('.btn-edit'));
+    const link = editDebug.injector.get(RouterLink);
+
+    expect(link.state).toEqual({ product: inactive });
   });
 
   it('reactiva un producto inactivo mediante el PATCH administrativo', () => {

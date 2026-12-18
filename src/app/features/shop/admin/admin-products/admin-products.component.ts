@@ -90,7 +90,7 @@ const PAGE_LIMIT = 20;
                   </td>
                   <td>
                     <div class="actions">
-                      <a [routerLink]="['/admin/tienda', product.slug]" class="btn-edit">Editar</a>
+                      <a [routerLink]="['/admin/tienda', product.slug]" [state]="{ product }" class="btn-edit">Editar</a>
                       @if (!product.isActive) {
                         <button
                           type="button"

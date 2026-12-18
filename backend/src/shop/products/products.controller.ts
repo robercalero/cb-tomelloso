@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, Query, ParseIntPipe, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, ParseIntPipe, UseGuards, Res } from '@nestjs/common';
 import { ApiTags, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ProductsService } from './products.service';
 import { Product } from './entities/product.entity';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -24,6 +25,7 @@ export class ProductsController {
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'includeInactive', required: false })
   findAll(
+    @Res({ passthrough: true }) res: Response,
     @Query('category') categorySlug?: string,
     @Query('featured') featured?: string,
     @Query('search') search?: string,
@@ -34,6 +36,10 @@ export class ProductsController {
   ): Promise<{ products: Product[]; total: number; pages: number }> {
     const canIncludeInactive =
       includeInactive === 'true' && (user?.role === 'admin' || user?.role === 'editor');
+    res.setHeader('Vary', 'Authorization');
+    if (canIncludeInactive) {
+      res.setHeader('Cache-Control', 'private, no-store');
+    }
     return this.service.findAll({
       categorySlug,
       featured: featured === 'true' ? true : featured === 'false' ? false : undefined,

@@ -789,4 +789,131 @@ describe('Tienda: carrito, pedidos, stock y Stripe (e2e)', () => {
     const saved = await ds.getRepository(Product).findOneByOrFail({ id: inactive.id });
     expect(saved.isActive).toBe(false);
   });
+
+  it('añade Vary siempre y Cache-Control privado solo al incluir inactivos', async () => {
+    const active = await fixtureProduct({ name: 'Activo', isActive: true });
+    await fixtureProduct({ name: 'Inactivo', isActive: false });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const login = await request(ctx.http)
+      .post('/api/v1/auth/login')
+      .send({ email: admin.email, password })
+      .expect(200);
+    const adminAuth = { Authorization: `Bearer ${login.body.accessToken}` };
+
+    const adminInactive = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(adminInactive.body.products).toHaveLength(2);
+    expect(adminInactive.headers.vary).toBe('Authorization');
+    expect(adminInactive.headers['cache-control']).toBe('private, no-store');
+
+    const publicInactive = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&limit=50')
+      .expect(200);
+    expect(publicInactive.body.products.map((p: Product) => p.id)).toEqual([active.id]);
+    expect(publicInactive.headers.vary).toBe('Authorization');
+    expect(publicInactive.headers['cache-control']).toBeUndefined();
+
+    const adminPublic = await request(ctx.http)
+      .get('/api/v1/shop/products?limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(adminPublic.headers.vary).toBe('Authorization');
+    expect(adminPublic.headers['cache-control']).toBeUndefined();
+  });
+
+  it('includeInactive mantiene los filtros category y search', async () => {
+    const categoryRepo = ds.getRepository(ProductCategory);
+    const productRepo = ds.getRepository(Product);
+    const ropa = await categoryRepo.save(
+      categoryRepo.create({ name: 'Ropa filtro', slug: 'ropa-filtro', isActive: true }),
+    );
+    const calzado = await categoryRepo.save(
+      categoryRepo.create({ name: 'Calzado filtro', slug: 'calzado-filtro', isActive: true }),
+    );
+    const makeProduct = (data: Partial<Product>) =>
+      productRepo.save(
+        productRepo.create({
+          categoryId: ropa.id,
+          name: 'Producto',
+          slug: 'producto',
+          price: 10,
+          stock: 3,
+          isActive: true,
+          ...data,
+        }),
+      );
+
+    const camisetaActiva = await makeProduct({
+      name: 'Camiseta activa',
+      slug: 'camiseta-filtro-activa',
+      isActive: true,
+    });
+    const camisetaInactiva = await makeProduct({
+      name: 'Camiseta inactiva',
+      slug: 'camiseta-filtro-inactiva',
+      isActive: false,
+    });
+    const pantalonInactivo = await makeProduct({
+      name: 'Pantalón inactivo',
+      slug: 'pantalon-filtro-inactivo',
+      isActive: false,
+    });
+    const camisetaCalzado = await makeProduct({
+      categoryId: calzado.id,
+      name: 'Camiseta de calzado',
+      slug: 'camiseta-filtro-calzado',
+      isActive: true,
+    });
+
+    const admin = await users.create({
+      email: uniqueEmail('admin'),
+      password,
+      name: 'Admin',
+      role: 'admin',
+      isActive: true,
+    });
+    const login = await request(ctx.http)
+      .post('/api/v1/auth/login')
+      .send({ email: admin.email, password })
+      .expect(200);
+    const adminAuth = { Authorization: `Bearer ${login.body.accessToken}` };
+    const sortedIds = (body: { products: Product[] }) =>
+      body.products.map((p) => p.id).sort((a, b) => a - b);
+
+    const byCategory = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&category=ropa-filtro&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(sortedIds(byCategory.body)).toEqual(
+      [camisetaActiva.id, camisetaInactiva.id, pantalonInactivo.id].sort((a, b) => a - b),
+    );
+    expect(byCategory.body.total).toBe(3);
+
+    const bySearch = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&search=camiseta&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(sortedIds(bySearch.body)).toEqual(
+      [camisetaActiva.id, camisetaInactiva.id, camisetaCalzado.id].sort((a, b) => a - b),
+    );
+    expect(bySearch.body.total).toBe(3);
+
+    const byCategoryAndSearch = await request(ctx.http)
+      .get('/api/v1/shop/products?includeInactive=true&category=ropa-filtro&search=camiseta&limit=50')
+      .set(adminAuth)
+      .expect(200);
+    expect(sortedIds(byCategoryAndSearch.body)).toEqual(
+      [camisetaActiva.id, camisetaInactiva.id].sort((a, b) => a - b),
+    );
+    expect(byCategoryAndSearch.body.total).toBe(2);
+  });
 });
